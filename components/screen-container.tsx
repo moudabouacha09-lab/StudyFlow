@@ -1,8 +1,9 @@
-import { View, type ViewProps } from "react-native";
+import { StyleSheet, View, type ViewProps } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
 import { cn } from "@/lib/utils";
 import { NetworkIndicator } from "@/components/network-indicator";
+import { premiumColors } from "@/constants/premium-ui";
 
 export interface ScreenContainerProps extends ViewProps {
   /**
@@ -55,20 +56,17 @@ export function ScreenContainer({
 }: ScreenContainerProps) {
   return (
     <View
-      className={cn(
-        "flex-1",
-        "bg-background",
-        containerClassName
-      )}
+      className={cn("flex-1", containerClassName)}
+      style={styles.container}
       {...props}
     >
       <SafeAreaView
         edges={edges}
         className={cn("relative flex-1", safeAreaClassName)}
-        style={style}
+        style={[styles.safeArea, style]}
       >
         {showNetworkIndicator ? (
-          <View className="absolute right-4 top-2 z-10" pointerEvents="box-none">
+          <View style={styles.networkIndicator} pointerEvents="box-none">
             <NetworkIndicator />
           </View>
         ) : null}
@@ -77,3 +75,20 @@ export function ScreenContainer({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: premiumColors.background,
+  },
+  safeArea: {
+    flex: 1,
+    backgroundColor: premiumColors.background,
+  },
+  networkIndicator: {
+    position: "absolute",
+    right: 16,
+    top: 12,
+    zIndex: 10,
+  },
+});

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { ScreenContainer } from "@/components/screen-container";
+import { AppScreen } from "@/components/app-screen";
 import { useSetup } from "@/app/context/setup-context";
 import { useStudyData } from "@/app/context/study-data-context";
 import { useColors } from "@/hooks/use-colors";
@@ -77,9 +77,8 @@ export default function Step3Analysis() {
   }, []);
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="flex-1 justify-center gap-8">
+    <AppScreen showNetworkIndicator={false} contentClassName="justify-center">
+      <View className="flex-1 justify-center gap-8">
           <View className="gap-2 items-center">
             <Text className="text-3xl font-bold text-foreground">Finishing Setup</Text>
             <Text className="text-base text-muted text-center">
@@ -165,8 +164,7 @@ export default function Step3Analysis() {
               </Pressable>
             </View>
           ) : null}
-        </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }

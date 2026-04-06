@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import {
-  type LessonProgressStatus,
-  useStudyData,
-} from "@/app/context/study-data-context";
-import { ScreenContainer } from "@/components/screen-container";
-import { useColors } from "@/hooks/use-colors";
+
+import { type LessonProgressStatus, useStudyData } from "@/app/context/study-data-context";
+import { AppScreen } from "@/components/app-screen";
+import { AppTextInput } from "@/components/app-text-input";
+import { AppButton, AppCard, AppSectionHeader, ChoiceChip, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
+import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
 const statusOptions: Array<{ value: LessonProgressStatus; label: string; helper: string }> = [
   { value: "started", label: "Started", helper: "Adds a small step of progress." },
@@ -16,7 +16,6 @@ const statusOptions: Array<{ value: LessonProgressStatus; label: string; helper:
 ];
 
 export default function StudyLogScreen() {
-  const colors = useColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ subjectId?: string | string[] }>();
   const { isReady, subjectsOverview, studyLogs, previewStudyLog, saveStudyLog } = useStudyData();
@@ -44,10 +43,7 @@ export default function StudyLogScreen() {
     }
 
     setSelectedSubjectId((currentValue) => {
-      if (
-        requestedSubjectId &&
-        subjectsOverview.some((subject) => subject.id === requestedSubjectId)
-      ) {
+      if (requestedSubjectId && subjectsOverview.some((subject) => subject.id === requestedSubjectId)) {
         return requestedSubjectId;
       }
 
@@ -64,8 +60,7 @@ export default function StudyLogScreen() {
     setSubmissionError(null);
   }, [selectedSubjectId]);
 
-  const selectedSubject =
-    subjectsOverview.find((subject) => subject.id === selectedSubjectId) ?? null;
+  const selectedSubject = subjectsOverview.find((subject) => subject.id === selectedSubjectId) ?? null;
 
   const preview = useMemo(() => {
     if (!selectedSubject) {
@@ -81,14 +76,10 @@ export default function StudyLogScreen() {
   }, [entry, previewStudyLog, selectedLessonId, selectedSubject, status]);
 
   const selectedLesson =
-    selectedSubject?.chapters
-      .flatMap((chapter) => chapter.lessons)
-      .find((lesson) => lesson.id === selectedLessonId) ?? null;
+    selectedSubject?.chapters.flatMap((chapter) => chapter.lessons).find((lesson) => lesson.id === selectedLessonId) ?? null;
 
   const canSave = Boolean(selectedSubject && (selectedLessonId || entry.trim()));
-  const recentLogs = studyLogs.filter((log) =>
-    selectedSubject ? log.subjectId === selectedSubject.id : true,
-  );
+  const recentLogs = studyLogs.filter((log) => (selectedSubject ? log.subjectId === selectedSubject.id : true));
 
   const handleSave = async () => {
     if (!selectedSubject || !canSave) {
@@ -100,7 +91,8 @@ export default function StudyLogScreen() {
       setSubmissionError(null);
 
       const fallbackEntry =
-        entry.trim() || `${status === "finished" ? "Finished" : status === "reviewed" ? "Reviewed" : "Started"} ${selectedLesson?.name ?? selectedSubject.name}`;
+        entry.trim() ||
+        `${status === "finished" ? "Finished" : status === "reviewed" ? "Reviewed" : "Started"} ${selectedLesson?.name ?? selectedSubject.name}`;
 
       const savedLog = await saveStudyLog({
         entry: fallbackEntry,
@@ -129,292 +121,268 @@ export default function StudyLogScreen() {
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   if (!subjectsOverview.length) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 justify-center gap-6">
-          <Text className="text-3xl font-bold text-foreground">No subjects yet</Text>
-          <Text className="text-base text-muted">
-            Add subjects and type their chapters and lessons first, then you can log studied lessons here.
+      <AppScreen scroll={false} tabBarPadding contentClassName="justify-center">
+        <View style={styles.page}>
+          <Text style={typography.appTitle}>No subjects yet</Text>
+          <Text style={typography.body}>
+            Add your subjects and their lesson structure first, then you can log studied lessons here.
           </Text>
-
-          <Pressable
+          <AppButton
+            label="Add Subjects"
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               router.push("/setup/step1-subjects");
             }}
-            style={({ pressed }) => ({
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.92 : 1,
-            })}
-            className="rounded-2xl p-4 items-center"
-          >
-            <Text className="font-semibold text-background">Add subjects</Text>
-          </Pressable>
+          />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Study Log</Text>
-            <Text className="text-base text-muted">
-              Choose the subject and lesson you studied, then StudyFlow updates progress instantly with simple offline logic.
-            </Text>
-          </View>
+    <AppScreen tabBarPadding>
+      <View style={styles.page}>
+        <AppSectionHeader
+          title="Study Log"
+          subtitle="Choose the subject and lesson you studied, then StudyFlow updates progress instantly with simple offline logic."
+        />
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-sm font-semibold text-muted">Subject</Text>
-            <View className="flex-row flex-wrap gap-2">
-              {subjectsOverview.map((subject) => {
-                const isSelected = selectedSubject?.id === subject.id;
-
-                return (
-                  <Pressable
-                    key={subject.id}
-                    onPress={() => {
-                      setSelectedSubjectId(subject.id);
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    }}
-                    style={({ pressed }) => ({
-                      backgroundColor: isSelected ? colors.primary : colors.background,
-                      borderColor: isSelected ? colors.primary : colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-full border px-4 py-2"
-                  >
-                    <Text className={isSelected ? "text-background font-semibold" : "text-foreground"}>
-                      {subject.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {selectedSubject ? (
-              <Text className="text-xs text-muted">
-                {selectedSubject.completedLessons}/{selectedSubject.totalLessons} lessons complete, coefficient {selectedSubject.coefficient}
-              </Text>
-            ) : null}
-          </View>
-
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-sm font-semibold text-muted">What happened?</Text>
-            <View className="gap-3">
-              {statusOptions.map((option) => {
-                const isSelected = status === option.value;
-
-                return (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setStatus(option.value)}
-                    style={({ pressed }) => ({
-                      backgroundColor: isSelected ? colors.primary : colors.background,
-                      borderColor: isSelected ? colors.primary : colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-2xl border p-4"
-                  >
-                    <Text className={isSelected ? "font-semibold text-background" : "font-semibold text-foreground"}>
-                      {option.label}
-                    </Text>
-                    <Text className={isSelected ? "mt-1 text-xs text-background" : "mt-1 text-xs text-muted"}>
-                      {option.helper}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-sm font-semibold text-muted">Lesson selector</Text>
-            {selectedSubject?.chapters.length ? (
-              <View className="gap-4">
-                <Pressable
-                  onPress={() => setSelectedLessonId(null)}
-                  style={({ pressed }) => ({
-                    backgroundColor: selectedLessonId === null ? colors.primary : colors.background,
-                    borderColor: selectedLessonId === null ? colors.primary : colors.border,
-                    opacity: pressed ? 0.92 : 1,
-                  })}
-                  className="rounded-full border px-4 py-2 self-start"
-                >
-                  <Text className={selectedLessonId === null ? "text-background font-semibold" : "text-foreground"}>
-                    No lesson selected yet
-                  </Text>
-                </Pressable>
-
-                {selectedSubject.chapters.map((chapter) => (
-                  <View key={chapter.id} className="gap-2">
-                    <Text className="text-xs font-semibold text-muted">{chapter.name}</Text>
-                    <View className="flex-row flex-wrap gap-2">
-                      {chapter.lessons.map((lesson) => {
-                        const isSelected = selectedLessonId === lesson.id;
-
-                        return (
-                          <Pressable
-                            key={lesson.id}
-                            onPress={() => {
-                              setSelectedLessonId(lesson.id);
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            }}
-                            style={({ pressed }) => ({
-                              backgroundColor: isSelected ? colors.primary : colors.background,
-                              borderColor: isSelected ? colors.primary : colors.border,
-                              opacity: pressed ? 0.92 : 1,
-                            })}
-                            className="rounded-full border px-4 py-2"
-                          >
-                            <Text className={isSelected ? "text-background font-semibold" : "text-foreground"}>
-                              {lesson.name}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <Text className="text-sm text-muted">
-                This subject has no lessons yet. Edit the subject first and add chapters and lessons.
-              </Text>
-            )}
-          </View>
-
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-sm font-semibold text-muted">Study note</Text>
-            <TextInput
-              placeholder={
-                selectedLesson
-                  ? `Optional note about ${selectedLesson.name}`
-                  : selectedSubject
-                    ? `Optional note about what you studied in ${selectedSubject.name}`
-                    : "Write what you studied"
-              }
-              value={entry}
-              onChangeText={setEntry}
-              multiline
-              numberOfLines={5}
-              style={{ textAlignVertical: "top" }}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-
-            <Text className="text-xs text-muted">
-              Tip: selecting the lesson gives the most reliable progress update. The note is optional.
-            </Text>
-          </View>
-
-          {preview ? (
-            <View
-              className="rounded-3xl border p-5 gap-3"
-              style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-            >
-              <Text className="text-lg font-semibold text-foreground">Progress preview</Text>
-              <Text className="text-sm text-muted">{preview.summary}</Text>
-              <View className="flex-row flex-wrap gap-3">
-                <Text className="text-sm text-foreground">
-                  Subject: {preview.detectedSubjectName ?? "Not matched"}
-                </Text>
-                <Text className="text-sm text-foreground">
-                  Lesson: {preview.detectedLessonName ?? "Not matched"}
-                </Text>
-              </View>
-              <Text className="text-sm text-foreground">
-                Progress update: +{Math.round(preview.progressPercentage)}%
-              </Text>
-              <Text className="text-sm text-foreground">
-                Lesson progress: {Math.round(preview.progressBefore)}% to {Math.round(preview.progressAfter)}%
-              </Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            onPress={() => void handleSave()}
-            disabled={!canSave || isSaving}
-            style={({ pressed }) => ({
-              backgroundColor: canSave && !isSaving ? colors.success : colors.border,
-              opacity: pressed ? 0.92 : 1,
-            })}
-            className="rounded-2xl p-4 items-center"
-          >
-            <Text className="font-semibold text-background">
-              {isSaving ? "Saving..." : "Save study log"}
-            </Text>
-          </Pressable>
-
-          {lastSavedInsight ? (
-            <View
-              className="rounded-3xl border p-5 gap-2"
-              style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-            >
-              <Text className="text-lg font-semibold text-foreground">Last saved</Text>
-              <Text className="text-sm text-muted">
-                {lastSavedInsight.subjectName}
-                {lastSavedInsight.lessonName ? ` -> ${lastSavedInsight.lessonName}` : ""}
-              </Text>
-              <Text className="text-sm text-foreground">
-                Progress added: +{Math.round(lastSavedInsight.progressUpdate)}%
-              </Text>
-            </View>
-          ) : null}
-
-          {submissionError ? (
-            <View
-              className="rounded-3xl border p-4"
-              style={{ backgroundColor: colors.surface, borderColor: colors.error }}
-            >
-              <Text className="text-sm text-error">{submissionError}</Text>
-            </View>
-          ) : null}
-
-          <View className="gap-3">
-            <Text className="text-lg font-semibold text-foreground">Recent logs</Text>
-            {recentLogs.slice(0, 8).map((log) => (
-              <View
-                key={log.id}
-                className="rounded-2xl border p-4 gap-2"
-                style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              >
-                <Text className="text-sm font-semibold text-foreground">
-                  {log.subjectName}
-                  {log.lessonName ? ` -> ${log.lessonName}` : ""}
-                </Text>
-                <Text className="text-sm text-muted">{log.entry}</Text>
-                <Text className="text-xs text-muted">
-                  {log.status} • +{Math.round(log.progressUpdate)}% • {new Date(log.createdAt).toLocaleDateString()}
-                </Text>
-              </View>
+        <AppCard>
+          <Text style={typography.statLabel}>Subject</Text>
+          <View style={styles.chipWrap}>
+            {subjectsOverview.map((subject) => (
+              <ChoiceChip
+                key={subject.id}
+                label={subject.name}
+                active={selectedSubject?.id === subject.id}
+                onPress={() => {
+                  setSelectedSubjectId(subject.id);
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }}
+              />
             ))}
           </View>
+
+          {selectedSubject ? (
+            <View style={styles.subjectInfoBar}>
+              <SubjectBadge subjectName={selectedSubject.name} label={`Coef ${selectedSubject.coefficient}`} />
+              <Text style={typography.caption}>
+                {selectedSubject.completedLessons}/{selectedSubject.totalLessons} lessons complete
+              </Text>
+            </View>
+          ) : null}
+        </AppCard>
+
+        <AppCard>
+          <Text style={typography.statLabel}>What happened?</Text>
+          <View style={styles.statusGrid}>
+            {statusOptions.map((option) => {
+              const isSelected = status === option.value;
+
+              return (
+                <View
+                  key={option.value}
+                  style={[
+                    styles.statusCard,
+                    isSelected && { borderColor: premiumColors.indigo, backgroundColor: "#EEF0FF" },
+                  ]}
+                >
+                  <ChoiceChip
+                    label={option.label}
+                    active={isSelected}
+                    onPress={() => setStatus(option.value)}
+                    style={styles.statusChip}
+                  />
+                  <Text style={typography.body}>{option.helper}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </AppCard>
+
+        <AppCard>
+          <AppSectionHeader
+            title="Lesson selector"
+            subtitle="Selecting the lesson gives the most reliable progress update."
+          />
+
+          {selectedSubject?.chapters.length ? (
+            <View style={styles.lessonSection}>
+              <ChoiceChip
+                label="No lesson selected"
+                active={selectedLessonId === null}
+                onPress={() => setSelectedLessonId(null)}
+              />
+
+              {selectedSubject.chapters.map((chapter) => (
+                <View key={chapter.id} style={styles.chapterGroup}>
+                  <Text style={typography.statLabel}>{chapter.name}</Text>
+                  <View style={styles.chipWrap}>
+                    {chapter.lessons.map((lesson) => (
+                      <ChoiceChip
+                        key={lesson.id}
+                        label={lesson.name}
+                        active={selectedLessonId === lesson.id}
+                        onPress={() => {
+                          setSelectedLessonId(lesson.id);
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        }}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={typography.body}>
+              This subject has no lessons yet. Edit the subject first and add chapters and lessons.
+            </Text>
+          )}
+        </AppCard>
+
+        <AppCard>
+          <AppSectionHeader title="Study note" subtitle="The note is optional, but it helps you remember the session later." />
+          <AppTextInput
+            placeholder={
+              selectedLesson
+                ? `Optional note about ${selectedLesson.name}`
+                : selectedSubject
+                  ? `Optional note about what you studied in ${selectedSubject.name}`
+                  : "Write what you studied"
+            }
+            value={entry}
+            onChangeText={setEntry}
+            multiline
+            numberOfLines={5}
+          />
+        </AppCard>
+
+        {preview ? (
+          <AppCard accentColor={getSubjectCardAccent(preview.detectedSubjectName ?? selectedSubject?.name ?? "Study")}>
+            <AppSectionHeader title="Progress preview" subtitle={preview.summary} />
+            <View style={styles.previewRow}>
+              <Text style={typography.body}>Subject: {preview.detectedSubjectName ?? "Not matched"}</Text>
+              <Text style={typography.body}>Lesson: {preview.detectedLessonName ?? "Not matched"}</Text>
+            </View>
+            <View style={uiStyles.progressTrack}>
+              <View
+                style={[
+                  uiStyles.progressFill,
+                  { width: `${Math.max(6, Math.round(preview.progressAfter))}%` },
+                ]}
+              />
+            </View>
+            <Text style={typography.body}>
+              Progress update: +{Math.round(preview.progressPercentage)}% • Lesson progress: {Math.round(preview.progressBefore)}% to {Math.round(preview.progressAfter)}%
+            </Text>
+          </AppCard>
+        ) : null}
+
+        <AppButton
+          label={isSaving ? "Saving..." : "Save Study Log"}
+          disabled={!canSave || isSaving}
+          onPress={() => void handleSave()}
+        />
+
+        {lastSavedInsight ? (
+          <AppCard>
+            <Text style={typography.sectionHeader}>Last saved</Text>
+            <Text style={typography.body}>
+              {lastSavedInsight.subjectName}
+              {lastSavedInsight.lessonName ? ` • ${lastSavedInsight.lessonName}` : ""}
+            </Text>
+            <Text style={typography.body}>Progress added: +{Math.round(lastSavedInsight.progressUpdate)}%</Text>
+          </AppCard>
+        ) : null}
+
+        {submissionError ? (
+          <AppCard style={styles.errorCard}>
+            <Text style={styles.errorText}>{submissionError}</Text>
+          </AppCard>
+        ) : null}
+
+        <View style={styles.logSection}>
+          <Text style={typography.sectionHeader}>Recent logs</Text>
+          {recentLogs.slice(0, 8).map((log) => (
+            <AppCard key={log.id} accentColor={getSubjectCardAccent(log.subjectName)}>
+              <Text style={typography.subjectName}>
+                {log.subjectName}
+                {log.lessonName ? ` • ${log.lessonName}` : ""}
+              </Text>
+              <Text style={typography.body}>{log.entry}</Text>
+              <Text style={typography.caption}>
+                {log.status} • +{Math.round(log.progressUpdate)}% • {new Date(log.createdAt).toLocaleDateString()}
+              </Text>
+            </AppCard>
+          ))}
         </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  subjectInfoBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  statusGrid: {
+    gap: spacing.sm,
+  },
+  statusCard: {
+    borderWidth: 1,
+    borderColor: premiumColors.border,
+    borderRadius: 16,
+    backgroundColor: premiumColors.surfaceMuted,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  statusChip: {
+    alignSelf: "flex-start",
+  },
+  lessonSection: {
+    gap: spacing.md,
+  },
+  chapterGroup: {
+    gap: spacing.sm,
+  },
+  previewRow: {
+    gap: spacing.sm,
+  },
+  errorCard: {
+    borderColor: premiumColors.danger,
+  },
+  errorText: {
+    color: premiumColors.danger,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  logSection: {
+    gap: spacing.md,
+  },
+});

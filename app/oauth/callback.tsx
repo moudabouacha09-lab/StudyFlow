@@ -1,11 +1,10 @@
-import { ThemedView } from "@/components/themed-view";
+import { AppScreen } from "@/components/app-screen";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function OAuthCallback() {
   const router = useRouter();
@@ -235,8 +234,14 @@ export default function OAuthCallback() {
   }, [params.code, params.state, params.error, params.sessionToken, params.user, router]);
 
   return (
-    <SafeAreaView className="flex-1" edges={["top", "bottom", "left", "right"]}>
-      <ThemedView className="flex-1 items-center justify-center gap-4 p-5">
+    <AppScreen
+      scroll={false}
+      edges={["top", "bottom", "left", "right"]}
+      showNetworkIndicator={false}
+      contentClassName="items-center justify-center gap-4"
+      horizontalPadding={20}
+      topPadding={20}
+    >
         {status === "processing" && (
           <>
             <ActivityIndicator size="large" />
@@ -265,7 +270,6 @@ export default function OAuthCallback() {
             </Text>
           </>
         )}
-      </ThemedView>
-    </SafeAreaView>
+    </AppScreen>
   );
 }

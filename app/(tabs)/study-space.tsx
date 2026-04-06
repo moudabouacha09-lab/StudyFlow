@@ -1,11 +1,23 @@
 import NetInfo from "@react-native-community/netinfo";
 import React, { useMemo, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+
 import { useStudyData } from "@/app/context/study-data-context";
-import { ScreenContainer } from "@/components/screen-container";
-import { useColors } from "@/hooks/use-colors";
+import { AppScreen } from "@/components/app-screen";
+import { AppButton, AppCard, AppSectionHeader, ChoiceChip, getSubjectCardAccent } from "@/components/premium-ui";
+import { premiumColors, spacing, typography } from "@/constants/premium-ui";
 
 const formatGroupLabel = (value: Date) =>
   value.toLocaleDateString(undefined, {
@@ -15,7 +27,6 @@ const formatGroupLabel = (value: Date) =>
   });
 
 export default function StudySpaceScreen() {
-  const colors = useColors();
   const router = useRouter();
   const { isReady, subjectsOverview, resourceLibrary } = useStudyData();
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
@@ -42,158 +53,265 @@ export default function StudySpaceScreen() {
     return Array.from(groups.entries());
   }, [filteredResources]);
 
-  const handleOpenResource = async (resourceUrl: string) => {
+  const handleOpenResource = async (resource: (typeof filteredResources)[number]) => {
     try {
       setSpaceNotice(null);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const looksLikeImage =
+        resource.fileType === "image" || /\.(png|jpe?g|gif|webp|bmp)$/i.test(resource.fileUrl);
 
-      if (/^https?:\/\//i.test(resourceUrl)) {
+      if (/^https?:\/\//i.test(resource.fileUrl)) {
         const networkState = await NetInfo.fetch();
         if (!networkState.isConnected || networkState.isInternetReachable === false) {
           setSpaceNotice("Network error");
           return;
         }
+
+        await Linking.openURL(resource.fileUrl);
+        return;
       }
 
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await Linking.openURL(resourceUrl);
+      if (looksLikeImage && resource.fileUrl.startsWith("file://")) {
+        router.push({
+          pathname: "/resource-viewer" as never,
+          params: {
+            uri: resource.fileUrl,
+            title: resource.title,
+          } as never,
+        });
+        return;
+      }
+
+      const fileUri = resource.fileUrl.startsWith("file://")
+        ? resource.fileUrl
+        : resource.fileUrl.startsWith("/")
+          ? `file://${resource.fileUrl}`
+          : resource.fileUrl;
+
+      await Linking.openURL(fileUri);
     } catch {
+      if (resource.fileType === "pdf") {
+        Alert.alert("No PDF app found", "Please install a PDF reader app");
+        return;
+      }
+
       setSpaceNotice("Could not open this resource.");
     }
   };
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Study Space</Text>
-            <Text className="text-base text-muted">
-              Browse your subject resources as a dated library. Local files open offline, while web links need a network connection.
-            </Text>
-          </View>
+    <AppScreen scroll={false} tabBarPadding>
+      <FlatList
+        data={groupedResources}
+        keyExtractor={([groupLabel]) => groupLabel}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          <View style={styles.page}>
+            <AppSectionHeader
+              title="Study Space"
+              subtitle="Browse your library by subject and date. Local images open in-app, while PDFs and documents open with your phone's own apps."
+            />
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-sm font-semibold text-muted">Filter by subject</Text>
-            <View className="flex-row flex-wrap gap-2">
-              <Pressable
-                onPress={() => setSelectedSubjectId(null)}
-                style={({ pressed }) => ({
-                  backgroundColor: selectedSubjectId === null ? colors.primary : colors.background,
-                  borderColor: selectedSubjectId === null ? colors.primary : colors.border,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="rounded-full border px-4 py-2"
-              >
-                <Text className={selectedSubjectId === null ? "text-background font-semibold" : "text-foreground"}>
-                  All subjects
+            <AppCard>
+              <Text style={typography.statLabel}>Filter by subject</Text>
+              <View style={styles.filterRow}>
+                <ChoiceChip
+                  label="All subjects"
+                  active={selectedSubjectId === null}
+                  onPress={() => setSelectedSubjectId(null)}
+                />
+
+                <FlatList
+                  data={subjectsOverview}
+                  keyExtractor={(item) => item.id}
+                  numColumns={2}
+                  scrollEnabled={false}
+                  columnWrapperStyle={styles.filterColumns}
+                  contentContainerStyle={styles.subjectFilterList}
+                  renderItem={({ item }) => (
+                    <ChoiceChip
+                      label={item.name}
+                      active={selectedSubjectId === item.id}
+                      style={styles.filterChip}
+                      onPress={() => setSelectedSubjectId(item.id)}
+                    />
+                  )}
+                />
+              </View>
+            </AppCard>
+
+            {spaceNotice ? (
+              <AppCard style={styles.noticeCard}>
+                <Text style={styles.noticeText}>{spaceNotice}</Text>
+              </AppCard>
+            ) : null}
+
+            {groupedResources.length === 0 ? (
+              <AppCard>
+                <MaterialCommunityIcons name="folder-open-outline" size={36} color={premiumColors.indigo} />
+                <Text style={typography.sectionHeader}>No resources yet</Text>
+                <Text style={typography.body}>
+                  Add PDFs, pictures, or links from a subject workspace to build your personal study library.
                 </Text>
-              </Pressable>
+                <AppButton
+                  label="Open Subject Workspace"
+                  onPress={() => {
+                    const firstSubject = subjectsOverview[0];
+                    if (firstSubject) {
+                      router.push({
+                        pathname: "/subject/[subjectId]",
+                        params: { subjectId: firstSubject.id },
+                      });
+                    }
+                  }}
+                />
+              </AppCard>
+            ) : null}
+          </View>
+        }
+        renderItem={({ item: [groupLabel, groupResources] }) => (
+          <View style={styles.groupBlock}>
+            <Text style={typography.sectionHeader}>{groupLabel}</Text>
 
-              {subjectsOverview.map((subject) => {
-                const isActive = selectedSubjectId === subject.id;
+            <FlatList
+              data={groupResources}
+              keyExtractor={(item) => item.id}
+              scrollEnabled={false}
+              contentContainerStyle={styles.resourceList}
+              renderItem={({ item: resource }) => {
+                const accentColor = getSubjectCardAccent(resource.subjectName);
 
                 return (
-                  <Pressable
-                    key={subject.id}
-                    onPress={() => setSelectedSubjectId(subject.id)}
-                    style={({ pressed }) => ({
-                      backgroundColor: isActive ? colors.primary : colors.background,
-                      borderColor: isActive ? colors.primary : colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-full border px-4 py-2"
-                  >
-                    <Text className={isActive ? "text-background font-semibold" : "text-foreground"}>
-                      {subject.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {spaceNotice ? (
-            <View
-              className="rounded-3xl border p-4"
-              style={{ backgroundColor: colors.surface, borderColor: colors.error }}
-            >
-              <Text className="text-sm text-error">{spaceNotice}</Text>
-            </View>
-          ) : null}
-
-          {groupedResources.length === 0 ? (
-            <View
-              className="rounded-3xl border p-6 gap-4"
-              style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-            >
-              <Text className="text-lg font-semibold text-foreground">No resources yet</Text>
-              <Text className="text-sm text-muted">
-                Add PDFs, image links, notes, or file paths from a subject workspace to build your study library.
-              </Text>
-              <Pressable
-                onPress={() => {
-                  const firstSubject = subjectsOverview[0];
-                  if (firstSubject) {
-                    router.push({
-                      pathname: "/subject/[subjectId]",
-                      params: { subjectId: firstSubject.id },
-                    });
-                  }
-                }}
-                style={({ pressed }) => ({
-                  backgroundColor: colors.primary,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="rounded-2xl p-4 items-center"
-              >
-                <Text className="font-semibold text-background">Open a subject workspace</Text>
-              </Pressable>
-            </View>
-          ) : (
-            groupedResources.map(([groupLabel, groupResources]) => (
-              <View key={groupLabel} className="gap-3">
-                <Text className="text-lg font-semibold text-foreground">{groupLabel}</Text>
-
-                {groupResources.map((resource) => (
-                  <View
-                    key={resource.id}
-                    className="rounded-3xl border p-5 gap-3"
-                    style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-                  >
-                    <View className="flex-row items-start justify-between gap-3">
-                      <View className="flex-1 gap-1">
-                        <Text className="text-lg font-semibold text-foreground">{resource.title}</Text>
-                        <Text className="text-sm text-muted">
+                  <AppCard accentColor={accentColor}>
+                    <View style={styles.resourceHeader}>
+                      <View style={styles.resourceTitleBlock}>
+                        <Text numberOfLines={2} style={typography.subjectName}>
+                          {resource.title}
+                        </Text>
+                        <Text style={typography.body}>
                           {resource.subjectName} - {resource.fileType}
                         </Text>
                       </View>
-                      <Pressable onPress={() => void handleOpenResource(resource.fileUrl)}>
-                        <Text className="text-sm font-semibold text-primary">Open</Text>
+                      <Pressable onPress={() => void handleOpenResource(resource)} style={styles.openButton}>
+                        <MaterialCommunityIcons name="open-in-new" size={18} color={premiumColors.indigo} />
                       </Pressable>
                     </View>
 
-                    {resource.notes ? <Text className="text-sm text-muted">{resource.notes}</Text> : null}
-                    <Text className="text-xs text-muted">{resource.fileUrl}</Text>
-                  </View>
-                ))}
-              </View>
-            ))
-          )}
-        </View>
-      </ScrollView>
-    </ScreenContainer>
+                    {resource.notes ? <Text style={typography.body}>{resource.notes}</Text> : null}
+
+                    <View style={styles.resourceMetaRow}>
+                      <View style={[styles.resourceTypePill, { backgroundColor: accentColor }]}>
+                        <Text style={styles.resourceTypeText}>{resource.fileType.toUpperCase()}</Text>
+                      </View>
+                      <Text numberOfLines={1} style={[typography.caption, styles.filePath]}>
+                        {resource.fileUrl}
+                      </Text>
+                    </View>
+
+                    <AppButton
+                      label={resource.fileType === "image" ? "Open Preview" : "Open Resource"}
+                      variant="secondary"
+                      onPress={() => void handleOpenResource(resource)}
+                    />
+                  </AppCard>
+                );
+              }}
+            />
+          </View>
+        )}
+      />
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  listContent: {
+    paddingTop: spacing.lg,
+    paddingBottom: 140,
+    paddingHorizontal: spacing.lg,
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filterRow: {
+    gap: spacing.sm,
+  },
+  subjectFilterList: {
+    gap: spacing.sm,
+  },
+  filterColumns: {
+    gap: spacing.sm,
+  },
+  filterChip: {
+    flex: 1,
+  },
+  groupBlock: {
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+  resourceList: {
+    gap: spacing.md,
+  },
+  resourceHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  resourceTitleBlock: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  resourceMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  resourceTypePill: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  resourceTypeText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  filePath: {
+    flex: 1,
+  },
+  openButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: premiumColors.surfaceMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  noticeCard: {
+    borderColor: premiumColors.danger,
+  },
+  noticeText: {
+    color: premiumColors.danger,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+});

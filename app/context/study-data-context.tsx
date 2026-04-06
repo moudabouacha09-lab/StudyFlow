@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+﻿import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, {
   createContext,
   useCallback,
@@ -115,6 +115,9 @@ export type AnalyticsSummary = {
     predictedCompletionDate: string | null;
     recommendedLessonsPerWeek: number;
     onTrack: boolean;
+    examDate: string | null;
+    status: "on_track" | "at_risk" | "behind";
+    statusLabel: string;
     summary: string;
   } | null;
 };
@@ -243,6 +246,211 @@ const normalizeText = (value: string) => value.trim().toLowerCase().replace(/\s+
 
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+function parseStoredDate(value: string | null | undefined): Date | null {
+  const rawValue = typeof value === "string" ? value.trim() : "";
+  if (!rawValue) {
+    return null;
+  }
+
+  const normalizedValue = rawValue.replace(/\//g, "-");
+  const candidate =
+    /^\d{4}-\d{2}-\d{2}$/.test(normalizedValue)
+      ? new Date(`${normalizedValue}T00:00:00`)
+      : new Date(normalizedValue);
+
+  return Number.isNaN(candidate.getTime()) ? null : candidate;
+}
+
+function safeDateIso(value: Date | null) {
+  return value ? value.toISOString() : null;
+}
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asBoolean(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asArray<T = unknown>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function sanitizeLesson(rawLesson: unknown): LocalLesson | null {
+  const lesson = asObject(rawLesson);
+  if (!lesson) {
+    return null;
+  }
+
+  const name = asString(lesson.name).trim();
+  if (!name) {
+    return null;
+  }
+
+  const completionPercentage = clamp(asNumber(lesson.completionPercentage, 0), 0, 100);
+
+  return {
+    id: asString(lesson.id, createId("lesson")),
+    name,
+    completionPercentage,
+    isCompleted: asBoolean(lesson.isCompleted, completionPercentage >= 100),
+    updatedAt: asString(lesson.updatedAt, new Date().toISOString()),
+  };
+}
+
+function sanitizeChapter(rawChapter: unknown): LocalChapter | null {
+  const chapter = asObject(rawChapter);
+  if (!chapter) {
+    return null;
+  }
+
+  const name = asString(chapter.name).trim();
+  const lessons = asArray(chapter.lessons).map(sanitizeLesson).filter(Boolean) as LocalLesson[];
+
+  if (!name && lessons.length === 0) {
+    return null;
+  }
+
+  return {
+    id: asString(chapter.id, createId("chapter")),
+    name: name || "Untitled Chapter",
+    lessons,
+  };
+}
+
+function sanitizeResource(rawResource: unknown): LocalResource | null {
+  const resource = asObject(rawResource);
+  if (!resource) {
+    return null;
+  }
+
+  const title = asString(resource.title).trim();
+  const fileUrl = asString(resource.fileUrl).trim();
+  if (!title || !fileUrl) {
+    return null;
+  }
+
+  const rawType = asString(resource.fileType, "other");
+  const fileType: ResourceType = ["pdf", "image", "document", "link", "other"].includes(rawType)
+    ? (rawType as ResourceType)
+    : "other";
+
+  return {
+    id: asString(resource.id, createId("resource")),
+    title,
+    fileUrl,
+    fileType,
+    notes: asString(resource.notes),
+    createdAt: asString(resource.createdAt, new Date().toISOString()),
+  };
+}
+
+function sanitizeSubject(rawSubject: unknown): LocalSubject | null {
+  const subject = asObject(rawSubject);
+  if (!subject) {
+    return null;
+  }
+
+  const name = asString(subject.name).trim();
+  if (!name) {
+    return null;
+  }
+
+  return {
+    id: asString(subject.id, createId("subject")),
+    name,
+    coefficient: Math.max(1, asNumber(subject.coefficient, 1)),
+    notes: asString(subject.notes),
+    examDate: asString(subject.examDate),
+    chapters: asArray(subject.chapters).map(sanitizeChapter).filter(Boolean) as LocalChapter[],
+    resources: asArray(subject.resources).map(sanitizeResource).filter(Boolean) as LocalResource[],
+    createdAt: asString(subject.createdAt, new Date().toISOString()),
+    updatedAt: asString(subject.updatedAt, new Date().toISOString()),
+  };
+}
+
+function sanitizeLog(rawLog: unknown): LocalStudyLog | null {
+  const log = asObject(rawLog);
+  if (!log) {
+    return null;
+  }
+
+  const subjectId = asString(log.subjectId).trim();
+  const subjectName = asString(log.subjectName).trim();
+  if (!subjectId || !subjectName) {
+    return null;
+  }
+
+  const rawStatus = asString(log.status, "finished");
+  const status: LessonProgressStatus = ["started", "reviewed", "finished"].includes(rawStatus)
+    ? (rawStatus as LessonProgressStatus)
+    : "finished";
+
+  return {
+    id: asString(log.id, createId("log")),
+    subjectId,
+    lessonId: asString(log.lessonId) || null,
+    subjectName,
+    lessonName: asString(log.lessonName) || null,
+    entry: asString(log.entry),
+    status,
+    progressUpdate: clamp(asNumber(log.progressUpdate, 0), 0, 100),
+    createdAt: asString(log.createdAt, new Date().toISOString()),
+  };
+}
+
+function sanitizeWeeklyReport(rawReport: unknown): LocalWeeklyReport | null {
+  const report = asObject(rawReport);
+  if (!report) {
+    return null;
+  }
+
+  return {
+    id: asString(report.id, createId("report")),
+    weekStartDate: asString(report.weekStartDate, new Date().toISOString()),
+    weekEndDate: asString(report.weekEndDate, new Date().toISOString()),
+    lessonsCompleted: Math.max(0, asNumber(report.lessonsCompleted, 0)),
+    progressGained: Math.max(0, asNumber(report.progressGained, 0)),
+    consistencyScore: clamp(asNumber(report.consistencyScore, 0), 0, 100),
+    motivationalFeedback: asString(report.motivationalFeedback),
+    studyDays: clamp(asNumber(report.studyDays, 0), 0, 7),
+  };
+}
+
+function sanitizeStore(rawStore: unknown): StudyStore {
+  const store = asObject(rawStore);
+  if (!store) {
+    return defaultStore;
+  }
+
+  const settings = asObject(store.settings);
+
+  return {
+    subjects: asArray(store.subjects).map(sanitizeSubject).filter(Boolean) as LocalSubject[],
+    logs: asArray(store.logs).map(sanitizeLog).filter(Boolean) as LocalStudyLog[],
+    weeklyReports: asArray(store.weeklyReports)
+      .map(sanitizeWeeklyReport)
+      .filter(Boolean) as LocalWeeklyReport[],
+    settings: {
+      weeklyLogTarget: Math.max(
+        1,
+        asNumber(settings?.weeklyLogTarget, defaultStore.settings.weeklyLogTarget),
+      ),
+    },
+  };
 }
 
 function startOfToday() {
@@ -462,18 +670,20 @@ function getSubjectOverview(subject: LocalSubject, logs: LocalStudyLog[]): Subje
 function buildPrediction(subjectsOverview: SubjectOverview[], logs: LocalStudyLog[]) {
   const remainingLessons = subjectsOverview.reduce((sum, subject) => sum + subject.remainingLessons, 0);
   const lessonsPerWeek = logs.filter((log) => new Date(log.createdAt) >= startOfRollingWeek()).length;
-  const examDateValue =
+  const examDate =
     subjectsOverview
-      .filter((subject) => subject.examDate)
-      .sort((left, right) => new Date(left.examDate).getTime() - new Date(right.examDate).getTime())[0]
-      ?.examDate ?? "";
-  const examDate = examDateValue ? new Date(examDateValue) : null;
+      .map((subject) => parseStoredDate(subject.examDate))
+      .filter((value): value is Date => value != null)
+      .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
 
   if (remainingLessons <= 0) {
     return {
       predictedCompletionDate: new Date().toISOString(),
       recommendedLessonsPerWeek: Math.max(lessonsPerWeek, 1),
       onTrack: true,
+      examDate: safeDateIso(examDate),
+      status: "on_track" as const,
+      statusLabel: "You're on track!",
       summary: "You have already completed all planned lessons.",
     };
   }
@@ -485,6 +695,9 @@ function buildPrediction(subjectsOverview: SubjectOverview[], logs: LocalStudyLo
         ? Math.max(1, Math.ceil((remainingLessons / Math.max(1, Math.ceil((examDate.getTime() - Date.now()) / 86400000))) * 7))
         : 4,
       onTrack: false,
+      examDate: safeDateIso(examDate),
+      status: "at_risk" as const,
+      statusLabel: "Getting close, keep pushing",
       summary: examDate
         ? "No recent study pace detected yet. Start logging lessons so StudyFlow can project your finish date."
         : "No recent study pace detected yet. Start logging lessons to unlock your finish prediction.",
@@ -499,18 +712,47 @@ function buildPrediction(subjectsOverview: SubjectOverview[], logs: LocalStudyLo
     examDate && examDate.getTime() > Date.now()
       ? Math.max(1, Math.ceil((remainingLessons / ((examDate.getTime() - Date.now()) / 86400000)) * 7))
       : Math.max(lessonsPerWeek, 4);
-  const onTrack = examDate ? predictedCompletionDate <= examDate : true;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  predictedCompletionDate.setHours(0, 0, 0, 0);
+  const predictedTimestamp = predictedCompletionDate.getTime();
+  const examTimestamp = examDate?.getTime() ?? null;
+  const daysUntilFinish = (predictedTimestamp - today.getTime()) / 86400000;
+  const daysUntilExam = examTimestamp != null ? (examTimestamp - today.getTime()) / 86400000 : null;
+  const buffer = daysUntilExam != null ? daysUntilExam - daysUntilFinish : null;
+  const onTrack = buffer == null ? true : buffer >= 0;
+
+  let status: "on_track" | "at_risk" | "behind" = "on_track";
+  let statusLabel = "You're on track!";
+
+  if (buffer != null) {
+    if (buffer >= 14) {
+      status = "on_track";
+      statusLabel = "You're on track!";
+    } else if (buffer >= 0) {
+      status = "at_risk";
+      statusLabel = "Getting close, keep pushing";
+    } else {
+      status = "behind";
+      statusLabel = "You need a faster pace";
+    }
+  }
 
   return {
     predictedCompletionDate: predictedCompletionDate.toISOString(),
     recommendedLessonsPerWeek,
     onTrack,
-    summary: onTrack
-      ? "At your current pace, you should finish before the exam."
-      : `At your current pace, you may finish late. Try to reach about ${recommendedLessonsPerWeek} lessons per week.`,
+    examDate: safeDateIso(examDate),
+    status,
+    statusLabel,
+    summary:
+      status === "behind"
+        ? `At your current pace, you may finish after the exam. Try to reach about ${recommendedLessonsPerWeek} lessons per week.`
+        : status === "at_risk"
+          ? `At your current pace, you should finish close to the exam. Try to reach about ${recommendedLessonsPerWeek} lessons per week for a safer margin.`
+          : "At your current pace, you should finish before the exam.",
   };
 }
-
 function computeProgressIncrement(status: LessonProgressStatus, currentProgress: number) {
   const remaining = Math.max(0, 100 - currentProgress);
   if (remaining <= 0) {
@@ -656,23 +898,33 @@ function buildCoach(store: StudyStore): CoachSummary {
 
   const rollingWeekStart = startOfRollingWeek();
   const todayStart = startOfToday();
+  const logsBySubject = store.logs.reduce(
+    (map, log) => {
+      const currentLogs = map.get(log.subjectId) ?? [];
+      currentLogs.push(log);
+      map.set(log.subjectId, currentLogs);
+      return map;
+    },
+    new Map<string, LocalStudyLog[]>(),
+  );
+  const subjectMap = new Map(store.subjects.map((subject) => [subject.id, subject]));
   const rankedSubjects = subjectsOverview
     .map((subject) => {
-      const subjectLogs = store.logs.filter((log) => log.subjectId === subject.id);
+      const subjectLogs = logsBySubject.get(subject.id) ?? [];
       const recentLogCount = subjectLogs.filter((log) => new Date(log.createdAt) >= rollingWeekStart).length;
       const todayLogCount = subjectLogs.filter((log) => new Date(log.createdAt) >= todayStart).length;
       const daysSinceLastStudy = subject.lastStudiedAt
         ? Math.max(0, Math.round((Date.now() - new Date(subject.lastStudiedAt).getTime()) / 86400000))
         : 7;
       const priorityScore =
-        Math.max(1, subject.coefficient) * 2 +
-        subject.remainingLessons +
-        Math.max(0, 4 - recentLogCount) * 2 +
-        Math.ceil((100 - subject.averageLessonProgress) / 10) +
-        Math.min(daysSinceLastStudy, 7);
+        Math.max(1, subject.coefficient) * 3 +
+        subject.remainingLessons * 2 +
+        Math.max(0, 3 - recentLogCount) * 3 +
+        Math.ceil((100 - subject.averageLessonProgress) / 20) +
+        Math.min(daysSinceLastStudy, 5);
       const nextLessonName =
-        store.subjects
-          .find((entry) => entry.id === subject.id)
+        subjectMap
+          .get(subject.id)
           ?.chapters.flatMap((chapter) => chapter.lessons)
           .find((lesson) => !lesson.isCompleted)?.name ?? "Review completed lessons";
 
@@ -693,38 +945,14 @@ function buildCoach(store: StudyStore): CoachSummary {
   const suggestedDailyLogs = getSuggestedDailyLogTarget(weeklyLogsRemaining);
   const todayLogsCompleted = store.logs.filter((log) => new Date(log.createdAt) >= todayStart).length;
 
-  const weeklyPlanDays: Array<keyof NonNullable<CoachSummary["weeklyPlan"]>> = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-  ];
-
-  const weeklyPlan = weeklyPlanDays.reduce((accumulator, day, index) => {
-    const subject = rankedSubjects[index % rankedSubjects.length];
-    accumulator[day] = {
-      subject: subject.name,
-      lesson: subject.nextLessonName,
-      durationMinutes: subject.coefficient >= 6 ? 70 : subject.coefficient >= 4 ? 55 : 40,
-      focus:
-        subject.averageLessonProgress < 50
-          ? "Build momentum on the weakest area first."
-          : "Keep steady progress and protect your balance.",
-    };
-    return accumulator;
-  }, {} as NonNullable<CoachSummary["weeklyPlan"]>);
-
   const tips = [
     `Start with ${focusSubject.name} because it carries coefficient ${focusSubject.coefficient}.`,
     weeklyLogsRemaining > 0
       ? `Try to save ${suggestedDailyLogs} study log${suggestedDailyLogs === 1 ? "" : "s"} today to stay on target.`
       : "You already reached this week's target. Use extra time for review.",
     rankedSubjects.length > 1
-      ? `After ${focusSubject.name}, give a shorter review block to ${rankedSubjects[1].name}.`
-      : "Keep a short daily habit even when you only have one subject.",
+      ? `Then give ${rankedSubjects[1].name} a shorter catch-up session so it does not fall behind.`
+      : "Keep one short review block each day to protect your rhythm.",
   ];
 
   return {
@@ -739,9 +967,9 @@ function buildCoach(store: StudyStore): CoachSummary {
     recommendedStudyTime:
       focusSubject.coefficient >= 6 ? "70 minutes" : focusSubject.coefficient >= 4 ? "55 minutes" : "40 minutes",
     motivation:
-      analytics.projection?.onTrack === false
-        ? "Your system is working, but a little more pace will protect your deadline."
-        : "You are building progress with structure. Keep the rhythm.",
+      analytics.projection?.status === "behind" || analytics.projection?.status === "at_risk"
+        ? "You are close, so a steadier pace now will protect the exam deadline."
+        : "Your balance is working. Keep the same steady rhythm.",
     weeklyLogTarget: store.settings.weeklyLogTarget,
     weeklyLogsCompleted,
     weeklyLogsRemaining,
@@ -766,7 +994,7 @@ function buildCoach(store: StudyStore): CoachSummary {
             ? "Schedule a catch-up session."
             : "Keep this subject warm with a shorter review.",
     })),
-    weeklyPlan,
+    weeklyPlan: null,
     examProjection: analytics.projection,
     tips,
   };
@@ -830,10 +1058,7 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw && isMounted) {
-          setStore({
-            ...defaultStore,
-            ...JSON.parse(raw),
-          } as StudyStore);
+          setStore(sanitizeStore(JSON.parse(raw)));
         }
       } catch {
         if (isMounted) {
@@ -1202,3 +1427,4 @@ export function useStudyData() {
 export function subjectToCurriculumText(subject: LocalSubject) {
   return buildCurriculumText(subject.name, subject.chapters, subject.notes);
 }
+

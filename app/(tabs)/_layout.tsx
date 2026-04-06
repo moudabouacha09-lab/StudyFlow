@@ -1,35 +1,33 @@
-import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { Tabs } from "expo-router";
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
 import { HapticTab } from "@/components/haptic-tab";
-import { useColors } from "@/hooks/use-colors";
+import { premiumColors } from "@/constants/premium-ui";
 
 export default function TabLayout() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
-  const tabBarHeight = 60 + bottomPadding;
+  const bottomPadding = Platform.OS === "web" ? 10 : Math.max(insets.bottom, 8);
+  const tabBarHeight = 70 + bottomPadding;
+  const runtimeTabOptions = { unmountOnBlur: true } as Record<string, unknown>;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        lazy: true,
+        ...runtimeTabOptions,
         tabBarButton: HapticTab,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
+        tabBarActiveTintColor: premiumColors.green,
+        tabBarInactiveTintColor: premiumColors.tabInactive,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: "600",
-        },
+        tabBarLabelStyle: styles.label,
         tabBarStyle: {
+          ...styles.tabBar,
           paddingTop: 8,
           paddingBottom: bottomPadding,
           height: tabBarHeight,
-          backgroundColor: colors.background,
-          borderTopColor: colors.border,
-          borderTopWidth: 0.5,
         },
       }}
     >
@@ -37,44 +35,57 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="home" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="home-variant" color={color} />,
         }}
       />
       <Tabs.Screen
         name="study-log"
         options={{
           title: "Log",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="edit-note" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="notebook-edit" color={color} />,
         }}
       />
       <Tabs.Screen
         name="study-space"
         options={{
           title: "Space",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="folder-open" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="folder-multiple-image" color={color} />,
         }}
       />
       <Tabs.Screen
         name="analytics"
         options={{
           title: "Analytics",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="bar-chart" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="chart-donut" color={color} />,
         }}
       />
       <Tabs.Screen
         name="coach"
         options={{
           title: "Coach",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="auto-awesome" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="target-account" color={color} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: "Settings",
-          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="settings" color={color} />,
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="cog-outline" color={color} />,
         }}
       />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  tabBar: {
+    backgroundColor: premiumColors.surface,
+    borderTopWidth: 1,
+    borderTopColor: premiumColors.border,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 2,
+  },
+});

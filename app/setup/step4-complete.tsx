@@ -1,8 +1,8 @@
 import React from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { ScreenContainer } from "@/components/screen-container";
+import { AppScreen } from "@/components/app-screen";
 import { useSetup } from "@/app/context/setup-context";
 import { useColors } from "@/hooks/use-colors";
 
@@ -18,9 +18,8 @@ export default function Step4Complete() {
   };
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="flex-1 justify-center gap-8">
+    <AppScreen showNetworkIndicator={false} contentClassName="justify-center">
+      <View className="flex-1 justify-center gap-8">
           <View className="items-center gap-3">
             <Text className="text-5xl">Done</Text>
             <Text className="text-3xl font-bold text-foreground text-center">Workspace ready</Text>
@@ -75,8 +74,7 @@ export default function Step4Complete() {
               You can update subjects, curriculum, progress, and resources later from the app.
             </Text>
           </View>
-        </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }

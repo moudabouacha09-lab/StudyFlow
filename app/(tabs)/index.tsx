@@ -1,11 +1,13 @@
 import React, { useEffect } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { ScreenContainer } from "@/components/screen-container";
-import { ProgressRing } from "@/components/study/progress-ring";
+
 import { useStudyData } from "@/app/context/study-data-context";
-import { useColors } from "@/hooks/use-colors";
+import { AppScreen } from "@/components/app-screen";
+import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
+import { ProgressRing } from "@/components/study/progress-ring";
+import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
 const formatProgress = (value: number) => {
   if (value <= 0) {
@@ -20,9 +22,10 @@ const formatProgress = (value: number) => {
 };
 
 export default function HomeScreen() {
-  const colors = useColors();
   const router = useRouter();
+  const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, coach } = useStudyData();
+  const stackCards = width < 390;
 
   useEffect(() => {
     if (isReady && subjectsOverview.length === 0) {
@@ -32,162 +35,219 @@ export default function HomeScreen() {
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">StudyFlow</Text>
-            <Text className="text-base text-muted">
-              An offline study workspace that tracks progress with simple lesson logic and coefficient-based priorities.
-            </Text>
-          </View>
+    <AppScreen tabBarPadding>
+      <View style={styles.page}>
+        <View style={styles.heroHeader}>
+          <Text style={styles.eyebrow}>OFFLINE STUDY COMPANION</Text>
+          <Text style={typography.appTitle}>StudyFlow</Text>
+          <Text style={typography.body}>
+            Keep your subjects balanced, track real lesson progress, and stay motivated with a cleaner daily study flow.
+          </Text>
+        </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-5"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <ProgressRing
-              progress={analytics.overallProgress}
-              helper="Overall progress is weighted by subject coefficient."
+        <AppCard style={styles.heroCard}>
+          <ProgressRing
+            progress={analytics.overallProgress}
+            helper="Overall progress is weighted by subject coefficient."
+          />
+
+          <View style={[styles.statRow, stackCards && styles.stackColumn]}>
+            <StatTile
+              label="Weekly logs"
+              value={`${analytics.lessonsPerWeek}/${analytics.weeklyLogTarget}`}
+              helper={`${analytics.weeklyLogsRemaining} left this week`}
             />
-
-            <View className="flex-row gap-3">
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Weekly logs</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">
-                  {analytics.lessonsPerWeek}/{analytics.weeklyLogTarget}
-                </Text>
-              </View>
-
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Daily streak</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">{analytics.currentStreak}d</Text>
-              </View>
-            </View>
-
-            <View
-              className="rounded-2xl p-4"
-              style={{ backgroundColor: colors.background }}
-            >
-              <Text className="text-xs text-muted">Coach focus</Text>
-              <Text className="mt-1 text-xl font-semibold text-foreground">{coach.focusSubject}</Text>
-              <Text className="mt-2 text-sm text-muted">{coach.balanceAdvice}</Text>
-            </View>
+            <StatTile
+              label="Daily streak"
+              value={`${analytics.currentStreak}d`}
+              helper="Keep your chain alive today"
+            />
           </View>
 
-          <View className="flex-row gap-3">
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                router.push("/study-log");
-              }}
-              style={({ pressed }) => ({
-                backgroundColor: colors.primary,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="flex-1 rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">Log study</Text>
-            </Pressable>
+          <View style={styles.focusPanel}>
+            <Text style={typography.statLabel}>Coach focus</Text>
+            <View style={styles.focusHeader}>
+              <Text numberOfLines={2} style={styles.focusSubject}>
+                {coach.focusSubject}
+              </Text>
+              <SubjectBadge subjectName={coach.focusSubject} label="PRIORITY" />
+            </View>
+            <Text style={typography.body}>{coach.balanceAdvice}</Text>
+          </View>
+        </AppCard>
 
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push("/setup/step1-subjects");
-              }}
-              style={({ pressed }) => ({
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="flex-1 rounded-2xl border p-4 items-center"
-            >
-              <Text className="font-semibold text-foreground">Add subject</Text>
-            </Pressable>
+        <View style={[styles.actionRow, stackCards && styles.stackColumn]}>
+          <AppButton
+            label="Log Study"
+            style={styles.flexButton}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              router.push("/study-log");
+            }}
+          />
+          <AppButton
+            label="Add Subject"
+            variant="secondary"
+            style={styles.flexButton}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/setup/step1-subjects");
+            }}
+          />
+        </View>
+
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeadingRow}>
+            <AppSectionHeader title="Your subjects" subtitle="Tap a subject to manage lessons, files, and notes." />
+            <Text style={typography.caption}>{subjectsOverview.length} total</Text>
           </View>
 
-          <View className="gap-3">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-lg font-semibold text-foreground">Your subjects</Text>
-              <Text className="text-sm text-muted">{subjectsOverview.length} total</Text>
-            </View>
+          {subjectsOverview.map((subject) => {
+            const progress = Number(subject.averageLessonProgress) || 0;
+            const accentColor = getSubjectCardAccent(subject.name);
 
-            {subjectsOverview.map((subject) => {
-              const progress = Number(subject.averageLessonProgress) || 0;
-
-              return (
-                <Pressable
-                  key={subject.id}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    router.push({
-                      pathname: "/subject/[subjectId]",
-                      params: { subjectId: subject.id },
-                    });
-                  }}
-                  style={({ pressed }) => ({
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                    opacity: pressed ? 0.94 : 1,
-                  })}
-                  className="rounded-3xl border p-5 gap-4"
-                >
-                  <View className="flex-row items-start justify-between gap-3">
-                    <View className="flex-1 gap-1">
-                      <Text className="text-xl font-semibold text-foreground">{subject.name}</Text>
-                      <Text className="text-sm text-muted">
+            return (
+              <Pressable
+                key={subject.id}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  router.push({
+                    pathname: "/subject/[subjectId]",
+                    params: { subjectId: subject.id },
+                  });
+                }}
+                style={({ pressed }) => [pressed && styles.pressedCard]}
+              >
+                <AppCard accentColor={accentColor} style={styles.subjectCard}>
+                  <View style={styles.subjectCardHeader}>
+                    <View style={styles.subjectTitleGroup}>
+                      <Text numberOfLines={2} style={typography.subjectName}>
+                        {subject.name}
+                      </Text>
+                      <Text style={typography.body}>
                         {subject.chapterCount} chapters, {subject.totalLessons} lessons
                       </Text>
                     </View>
-
-                    <View
-                      className="rounded-full px-3 py-1"
-                      style={{ backgroundColor: colors.primary }}
-                    >
-                      <Text className="font-semibold text-background">Coef {subject.coefficient}</Text>
-                    </View>
+                    <SubjectBadge subjectName={subject.name} label={`Coef ${subject.coefficient}`} />
                   </View>
 
-                  <View
-                    className="h-3 rounded-full overflow-hidden"
-                    style={{ backgroundColor: colors.border }}
-                  >
+                  <View style={uiStyles.progressTrack}>
                     <View
-                      className="h-full rounded-full"
-                      style={{
-                        backgroundColor: colors.primary,
-                        width: `${progress}%`,
-                        minWidth: progress > 0 ? 12 : 0,
-                      }}
+                      style={[
+                        uiStyles.progressFill,
+                        {
+                          width: `${progress}%`,
+                          minWidth: progress > 0 ? 10 : 0,
+                          backgroundColor: accentColor,
+                        },
+                      ]}
                     />
                   </View>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <Text className="text-sm text-muted">{formatProgress(progress)}% complete</Text>
-                    <Text className="text-sm text-muted">{subject.remainingLessons} lessons left</Text>
-                    <Text className="text-sm text-muted">{subject.resourceCount} resources</Text>
+                  <View style={styles.subjectMetaRow}>
+                    <Text style={typography.caption}>{formatProgress(progress)}% complete</Text>
+                    <Text style={typography.caption}>{subject.remainingLessons} lessons left</Text>
+                    <Text style={typography.caption}>{subject.resourceCount} resources</Text>
                   </View>
-                </Pressable>
-              );
-            })}
-          </View>
+                </AppCard>
+              </Pressable>
+            );
+          })}
         </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroHeader: {
+    gap: spacing.sm,
+  },
+  eyebrow: {
+    color: premiumColors.indigo,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  heroCard: {
+    gap: spacing.lg,
+  },
+  statRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  flexButton: {
+    flex: 1,
+  },
+  stackColumn: {
+    flexDirection: "column",
+  },
+  focusPanel: {
+    backgroundColor: premiumColors.surfaceMuted,
+    borderRadius: 16,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  focusHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  focusSubject: {
+    flex: 1,
+    color: premiumColors.text,
+    fontSize: 20,
+    fontFamily: "sans-serif-medium",
+    fontWeight: "800",
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  sectionHeadingRow: {
+    gap: spacing.sm,
+  },
+  subjectCard: {
+    width: "100%",
+  },
+  subjectCardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectTitleGroup: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  subjectMetaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  pressedCard: {
+    opacity: 0.97,
+    transform: [{ translateY: 1 }],
+  },
+});

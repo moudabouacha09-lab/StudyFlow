@@ -1,13 +1,15 @@
 import React, { useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { ScreenContainer } from "@/components/screen-container";
+
 import { useSetup } from "@/app/context/setup-context";
-import { useColors } from "@/hooks/use-colors";
+import { AppScreen } from "@/components/app-screen";
+import { AppTextInput } from "@/components/app-text-input";
+import { AppButton, AppCard, AppSectionHeader, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
+import { spacing, typography } from "@/constants/premium-ui";
 
 export default function Step1Subjects() {
-  const colors = useColors();
   const { setup, addSubject, removeSubject, goToStep, setCurrentSubjectIndex } = useSetup();
   const [subjectName, setSubjectName] = useState("");
   const [subjectCoefficient, setSubjectCoefficient] = useState("1");
@@ -36,138 +38,162 @@ export default function Step1Subjects() {
   };
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Build Your Study Workspace</Text>
-            <Text className="text-base text-muted">
-              Add your subjects one by one. Each subject gets its own coefficient, chapters, and lessons.
-            </Text>
+    <AppScreen showNetworkIndicator={false}>
+      <View style={styles.page}>
+        <View style={styles.heroBlock}>
+          <Text style={styles.eyebrow}>SETUP</Text>
+          <Text style={typography.appTitle}>Build your subject list</Text>
+          <Text style={typography.body}>
+            Add each subject one by one. Every subject gets its own coefficient, chapters, lessons, and progress bar.
+          </Text>
+        </View>
+
+        <AppCard>
+          <AppSectionHeader
+            title="Add a subject"
+            subtitle="Examples: History, Mathematics, Science, Philosophy."
+          />
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Subject name</Text>
+            <AppTextInput placeholder="French" value={subjectName} onChangeText={setSubjectName} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-5"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <View className="gap-1">
-              <Text className="text-lg font-semibold text-foreground">Add a subject</Text>
-              <Text className="text-sm text-muted">
-                Example: History, Mathematics, Science, Philosophy.
-              </Text>
-            </View>
-
-            <TextInput
-              placeholder="Subject name"
-              value={subjectName}
-              onChangeText={setSubjectName}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-
-            <TextInput
-              placeholder="Coefficient"
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Coefficient</Text>
+            <AppTextInput
+              placeholder="1"
               value={subjectCoefficient}
               onChangeText={setSubjectCoefficient}
-              placeholderTextColor={colors.muted}
               keyboardType="numeric"
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
-
-            <View
-              className="rounded-2xl p-4"
-              style={{ backgroundColor: colors.background }}
-            >
-              <Text className="text-sm font-semibold text-foreground">Offline logic mode</Text>
-              <Text className="mt-1 text-sm text-muted">
-                No AI is used here. Your progress bars and coach suggestions will follow the chapters and lessons you type yourself.
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={handleAddSubject}
-              style={({ pressed }) => ({
-                backgroundColor: subjectName.trim() ? colors.primary : colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">Add Subject</Text>
-            </Pressable>
           </View>
 
-          <View className="gap-3">
-            <Text className="text-sm font-semibold text-muted">
-              Selected subjects ({setup.subjects.length})
+          <View style={styles.helperPanel}>
+            <Text style={styles.label}>Offline logic mode</Text>
+            <Text style={typography.body}>
+              No AI is used here. Progress and coach suggestions will follow the lesson structure you type yourself.
             </Text>
+          </View>
 
-            {setup.subjects.length === 0 ? (
-              <View
-                className="rounded-3xl border p-6"
-                style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              >
-                <Text className="text-base font-semibold text-foreground">No subjects yet</Text>
-                <Text className="mt-1 text-sm text-muted">
-                  Add at least one subject to continue to the chapter and lesson setup.
-                </Text>
-              </View>
-            ) : (
-              <FlatList
-                data={setup.subjects}
-                keyExtractor={(item) => item.id}
-                scrollEnabled={false}
-                renderItem={({ item }) => (
-                  <View
-                    className="mb-3 rounded-2xl border p-4"
-                    style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-                  >
-                    <View className="flex-row items-start justify-between gap-3">
-                      <View className="flex-1 gap-1">
-                        <Text className="text-lg font-semibold text-foreground">{item.name}</Text>
-                        <Text className="text-xs text-muted">
+          <AppButton
+            label="Add Subject"
+            onPress={handleAddSubject}
+            disabled={!subjectName.trim()}
+          />
+        </AppCard>
+
+        <View style={styles.listBlock}>
+          <View style={styles.sectionRow}>
+            <Text style={typography.sectionHeader}>Selected subjects</Text>
+            <Text style={typography.caption}>{setup.subjects.length} total</Text>
+          </View>
+
+          {setup.subjects.length === 0 ? (
+            <AppCard>
+              <Text style={typography.sectionHeader}>No subjects yet</Text>
+              <Text style={typography.body}>
+                Add at least one subject before continuing to the chapter and lesson setup.
+              </Text>
+            </AppCard>
+          ) : (
+            <View style={styles.subjectList}>
+              {setup.subjects.map((item) => {
+                const accent = getSubjectCardAccent(item.name);
+
+                return (
+                  <AppCard key={item.id} accentColor={accent}>
+                    <View style={styles.subjectRow}>
+                      <View style={styles.subjectInfo}>
+                        <Text style={typography.subjectName}>{item.name}</Text>
+                        <Text style={typography.body}>
                           Chapters and lessons will be added on the next screen.
                         </Text>
                       </View>
 
-                      <View className="items-end gap-3">
-                        <View
-                          className="rounded-full px-3 py-1"
-                          style={{ backgroundColor: colors.primary }}
-                        >
-                          <Text className="font-semibold text-background">Coef {item.coefficient}</Text>
-                        </View>
-
-                        <Pressable onPress={() => removeSubject(item.id)}>
-                          <Text className="text-sm font-semibold text-error">Remove</Text>
-                        </Pressable>
+                      <View style={styles.subjectActions}>
+                        <SubjectBadge subjectName={item.name} label={`Coef ${item.coefficient}`} />
+                        <Text style={styles.removeLink} onPress={() => removeSubject(item.id)}>
+                          Remove
+                        </Text>
                       </View>
                     </View>
-                  </View>
-                )}
-              />
-            )}
-          </View>
-
-          <View className="pt-2">
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setCurrentSubjectIndex(0);
-                goToStep(2);
-                router.push("/setup/step2-curriculum");
-              }}
-              disabled={setup.subjects.length === 0}
-              style={({ pressed }) => ({
-                backgroundColor: setup.subjects.length > 0 ? colors.primary : colors.border,
-                opacity: pressed ? 0.92 : 1,
+                  </AppCard>
+                );
               })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background text-base">Continue to Curriculum</Text>
-            </Pressable>
-          </View>
+            </View>
+          )}
         </View>
-      </ScrollView>
-    </ScreenContainer>
+
+        <AppButton
+          label="Continue to Curriculum"
+          disabled={setup.subjects.length === 0}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            setCurrentSubjectIndex(0);
+            goToStep(2);
+            router.push("/setup/step2-curriculum");
+          }}
+        />
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  heroBlock: {
+    gap: spacing.sm,
+  },
+  eyebrow: {
+    color: "#4C4FD4",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  formBlock: {
+    gap: spacing.sm,
+  },
+  label: {
+    ...typography.statLabel,
+  },
+  helperPanel: {
+    backgroundColor: "#F1F4F8",
+    borderRadius: 16,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  listBlock: {
+    gap: spacing.md,
+  },
+  sectionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectList: {
+    gap: spacing.sm,
+  },
+  subjectRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectInfo: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  subjectActions: {
+    alignItems: "flex-end",
+    gap: spacing.sm,
+  },
+  removeLink: {
+    color: "#E45555",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+});

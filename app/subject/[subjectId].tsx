@@ -1,14 +1,22 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import * as DocumentPicker from "expo-document-picker";
-import {
-  type ResourceType,
-  useStudyData,
-} from "@/app/context/study-data-context";
-import { ScreenContainer } from "@/components/screen-container";
-import { useColors } from "@/hooks/use-colors";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+
+import { type ResourceType, useStudyData } from "@/app/context/study-data-context";
+import { AppScreen } from "@/components/app-screen";
+import { AppTextInput } from "@/components/app-text-input";
+import { AppButton, AppCard, AppSectionHeader, ChoiceChip, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
+import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 import { copyPickedFileToStudyFlow } from "@/lib/offline/file-storage";
 
 type LessonDraft = {
@@ -48,8 +56,8 @@ const toDrafts = (
   }));
 
 export default function SubjectDetailScreen() {
-  const colors = useColors();
   const router = useRouter();
+  const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ subjectId?: string | string[] }>();
   const {
     isReady,
@@ -68,6 +76,7 @@ export default function SubjectDetailScreen() {
   }, [params.subjectId]);
 
   const subject = getSubjectDetail(subjectId);
+  const accentColor = getSubjectCardAccent(subject?.name ?? "Subject");
   const [name, setName] = useState("");
   const [coefficient, setCoefficient] = useState("1");
   const [examDate, setExamDate] = useState("");
@@ -82,6 +91,7 @@ export default function SubjectDetailScreen() {
   const [isSavingStructure, setIsSavingStructure] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [resourceActionId, setResourceActionId] = useState<string | null>(null);
+  const stackCards = width < 390;
 
   useEffect(() => {
     if (!subject) {
@@ -93,7 +103,7 @@ export default function SubjectDetailScreen() {
     setExamDate(subject.examDate ?? "");
     setNotes(subject.notes ?? "");
     setChapters(toDrafts(subject.chapters));
-  }, [subject]);
+  }, [subject?.id, subject?.updatedAt]);
 
   const addChapter = () => {
     setChapters((currentValue) => [...currentValue, createChapterDraft("", [])]);
@@ -258,461 +268,373 @@ export default function SubjectDetailScreen() {
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   if (!subject) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 justify-center gap-4">
-          <Text className="text-2xl font-bold text-foreground">Subject not found</Text>
-          <Pressable
-            onPress={() => router.replace("/")}
-            style={({ pressed }) => ({
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.92 : 1,
-            })}
-            className="rounded-2xl p-4 items-center"
-          >
-            <Text className="font-semibold text-background">Back home</Text>
-          </Pressable>
+      <AppScreen scroll={false} contentClassName="justify-center">
+        <View style={styles.page}>
+          <Text style={typography.appTitle}>Subject not found</Text>
+          <Text style={typography.body}>Go back home and select a valid subject workspace.</Text>
+          <AppButton label="Back Home" onPress={() => router.replace("/")} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <Pressable onPress={() => router.back()} className="self-start">
-            <Text className="text-sm font-semibold text-primary">Back</Text>
-          </Pressable>
+    <AppScreen>
+      <View style={styles.page}>
+        <Pressable onPress={() => router.back()} style={styles.backButton}>
+          <MaterialCommunityIcons name="arrow-left" size={20} color={premiumColors.indigo} />
+          <Text style={styles.backLabel}>Back</Text>
+        </Pressable>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <View className="flex-row items-start justify-between gap-3">
-              <View className="flex-1 gap-1">
-                <Text className="text-3xl font-bold text-foreground">{subject.name}</Text>
-                <Text className="text-sm text-muted">
-                  {subject.chapterCount} chapters, {subject.totalLessons} lessons
-                </Text>
-              </View>
-              <View
-                className="rounded-full px-3 py-1"
-                style={{ backgroundColor: colors.primary }}
-              >
-                <Text className="font-semibold text-background">Coef {subject.coefficient}</Text>
-              </View>
-            </View>
-
-            <View
-              className="h-3 rounded-full overflow-hidden"
-              style={{ backgroundColor: colors.border }}
-            >
-              <View
-                className="h-full rounded-full"
-                style={{
-                  backgroundColor: colors.primary,
-                  width: `${Number(subject.averageLessonProgress) || 0}%`,
-                  minWidth: Number(subject.averageLessonProgress) > 0 ? 10 : 0,
-                }}
-              />
-            </View>
-
-            <View className="flex-row flex-wrap gap-3">
-              <Text className="text-sm text-muted">
-                {Math.round(Number(subject.averageLessonProgress) || 0)}% complete
+        <AppCard accentColor={accentColor}>
+          <View style={styles.subjectHeader}>
+            <View style={styles.subjectTitleGroup}>
+              <Text style={typography.appTitle}>{subject.name}</Text>
+              <Text style={typography.body}>
+                {subject.chapterCount} chapters, {subject.totalLessons} lessons
               </Text>
-              <Text className="text-sm text-muted">
-                {subject.completedLessons}/{subject.totalLessons} lessons
-              </Text>
-              <Text className="text-sm text-muted">{subject.resources.length} resources</Text>
             </View>
-
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push({
-                  pathname: "/study-log",
-                  params: { subjectId: subject.id },
-                });
-              }}
-              style={({ pressed }) => ({
-                backgroundColor: colors.primary,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">Log study for this subject</Text>
-            </Pressable>
+            <SubjectBadge subjectName={subject.name} label={`Coef ${subject.coefficient}`} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-lg font-semibold text-foreground">Edit subject info</Text>
-
-            <TextInput
-              placeholder="Subject name"
-              value={name}
-              onChangeText={setName}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
+          <View style={uiStyles.progressTrack}>
+            <View
+              style={[
+                uiStyles.progressFill,
+                {
+                  width: `${Number(subject.averageLessonProgress) || 0}%`,
+                  minWidth: Number(subject.averageLessonProgress) > 0 ? 10 : 0,
+                  backgroundColor: accentColor,
+                },
+              ]}
             />
+          </View>
 
-            <TextInput
+          <View style={[styles.statTiles, stackCards && styles.columnStack]}>
+            <StatTile label="Coef" value={subject.coefficient} />
+            <StatTile
+              label="Progress"
+              value={`${Math.round(Number(subject.averageLessonProgress) || 0)}%`}
+            />
+            <StatTile label="Lessons left" value={subject.remainingLessons} />
+          </View>
+
+          <View style={styles.metaRow}>
+            <Text style={typography.caption}>{subject.completedLessons}/{subject.totalLessons} lessons tracked</Text>
+            <Text style={typography.caption}>{subject.resourceCount} resources saved</Text>
+            <Text style={typography.caption}>{subject.chapterCount} chapters organized</Text>
+          </View>
+
+          <AppButton
+            label="Log Study for This Subject"
+            icon={<MaterialCommunityIcons name="notebook-edit-outline" size={20} color="#FFFFFF" />}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push({
+                pathname: "/study-log",
+                params: { subjectId: subject.id },
+              });
+            }}
+          />
+        </AppCard>
+
+        <AppCard>
+          <AppSectionHeader title="Edit subject info" subtitle="Update the core settings for this subject workspace." />
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Subject name</Text>
+            <AppTextInput placeholder="Subject name" value={name} onChangeText={setName} />
+          </View>
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Coefficient</Text>
+            <AppTextInput
               placeholder="Coefficient"
               value={coefficient}
               onChangeText={setCoefficient}
-              placeholderTextColor={colors.muted}
               keyboardType="numeric"
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
+          </View>
 
-            <TextInput
-              placeholder="Exam date (YYYY-MM-DD)"
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Exam date</Text>
+            <AppTextInput
+              placeholder="YYYY-MM-DD"
               value={examDate}
               onChangeText={setExamDate}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
+          </View>
 
-            <TextInput
-              placeholder="Subject notes"
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Subject notes</Text>
+            <AppTextInput
+              placeholder="Notes, reminders, or important study details"
               value={notes}
               onChangeText={setNotes}
-              placeholderTextColor={colors.muted}
               multiline
               numberOfLines={4}
-              style={{ textAlignVertical: "top" }}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
-
-            <Pressable
-              onPress={() => void handleSaveSubjectInfo()}
-              style={({ pressed }) => ({
-                backgroundColor: isSavingInfo ? colors.border : colors.primary,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">
-                {isSavingInfo ? "Saving..." : "Save subject info"}
-              </Text>
-            </Pressable>
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <View className="flex-row items-center justify-between">
-              <View className="gap-1 flex-1 pr-4">
-                <Text className="text-lg font-semibold text-foreground">Edit study infos</Text>
-                <Text className="text-sm text-muted">
-                  Manage chapters and lessons here. Matching lesson names keep their saved progress.
-                </Text>
-              </View>
+          <AppButton
+            label={isSavingInfo ? "Saving..." : "Save Subject Info"}
+            icon={<MaterialCommunityIcons name="content-save-outline" size={20} color="#FFFFFF" />}
+            disabled={isSavingInfo}
+            onPress={() => void handleSaveSubjectInfo()}
+          />
+        </AppCard>
 
-              <Pressable
-                onPress={addChapter}
-                style={({ pressed }) => ({
-                  backgroundColor: colors.primary,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="rounded-full px-4 py-2"
-              >
-                <Text className="font-semibold text-background">Add chapter</Text>
-              </Pressable>
-            </View>
+        <AppCard>
+          <View style={[styles.sectionTopRow, stackCards && styles.columnStack]}>
+            <AppSectionHeader
+              title="Chapters and lessons"
+              subtitle="Organize your lessons with cards so progress matches what you actually study."
+            />
+            <AppButton
+              label="Add Chapter"
+              variant="secondary"
+              icon={<MaterialCommunityIcons name="plus-circle-outline" size={20} color={premiumColors.text} />}
+              onPress={addChapter}
+            />
+          </View>
 
-            {chapters.length === 0 ? (
-              <View
-                className="rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-sm text-muted">
-                  No chapters yet. Add a chapter and start listing lessons.
-                </Text>
-              </View>
-            ) : null}
+          {chapters.length === 0 ? (
+            <AppCard accentColor={accentColor} style={styles.innerCard}>
+              <Text style={typography.body}>No chapters yet. Add a chapter and start listing lessons.</Text>
+            </AppCard>
+          ) : null}
 
-            {chapters.map((chapter, chapterIndex) => (
-              <View
-                key={chapter.id}
-                className="rounded-2xl border p-4 gap-4"
-                style={{ backgroundColor: colors.background, borderColor: colors.border }}
-              >
-                <View className="flex-row items-center justify-between gap-3">
-                  <Text className="text-sm font-semibold text-muted">Chapter {chapterIndex + 1}</Text>
-                  <Pressable onPress={() => removeChapter(chapter.id)}>
-                    <Text className="text-sm font-semibold text-error">Delete chapter</Text>
-                  </Pressable>
-                </View>
-
-                <TextInput
-                  placeholder="Chapter title"
-                  value={chapter.name}
-                  onChangeText={(value) => updateChapterName(chapter.id, value)}
-                  placeholderTextColor={colors.muted}
-                  className="rounded-2xl border border-border bg-surface p-4 text-foreground"
+          {chapters.map((chapter, chapterIndex) => (
+            <AppCard key={chapter.id} accentColor={accentColor} style={styles.innerCard}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.label}>Chapter {chapterIndex + 1}</Text>
+                <AppButton
+                  label="Delete"
+                  variant="danger"
+                  style={styles.inlineDangerButton}
+                  textStyle={styles.compactButtonLight}
+                  onPress={() => removeChapter(chapter.id)}
                 />
-
-                <View className="gap-3">
-                  {chapter.lessons.map((lesson, lessonIndex) => (
-                    <View key={lesson.id} className="gap-2">
-                      <View className="flex-row items-center justify-between">
-                        <Text className="text-xs font-semibold text-muted">Lesson {lessonIndex + 1}</Text>
-                        <Pressable onPress={() => removeLesson(chapter.id, lesson.id)}>
-                          <Text className="text-xs font-semibold text-error">Delete lesson</Text>
-                        </Pressable>
-                      </View>
-
-                      <TextInput
-                        placeholder="Lesson title"
-                        value={lesson.name}
-                        onChangeText={(value) => updateLessonName(chapter.id, lesson.id, value)}
-                        placeholderTextColor={colors.muted}
-                        className="rounded-2xl border border-border bg-surface p-4 text-foreground"
-                      />
-                    </View>
-                  ))}
-
-                  <Pressable
-                    onPress={() => addLessonToChapter(chapter.id)}
-                    style={({ pressed }) => ({
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-2xl border p-4 items-center"
-                  >
-                    <Text className="font-semibold text-foreground">Add lesson</Text>
-                  </Pressable>
-                </View>
               </View>
-            ))}
 
-            <View className="flex-row gap-3">
-              <Pressable
-                onPress={() => void handleSaveStructure()}
-                style={({ pressed }) => ({
-                  backgroundColor: isSavingStructure ? colors.border : colors.primary,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="flex-1 rounded-2xl p-4 items-center"
-              >
-                <Text className="font-semibold text-background">
-                  {isSavingStructure ? "Saving..." : "Save structure"}
-                </Text>
-              </Pressable>
+              <AppTextInput
+                placeholder="Chapter title"
+                value={chapter.name}
+                onChangeText={(value) => updateChapterName(chapter.id, value)}
+              />
 
-              <Pressable
-                onPress={() => void handleResetProgress()}
-                style={({ pressed }) => ({
-                  backgroundColor: isResetting ? colors.border : colors.error,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="flex-1 rounded-2xl p-4 items-center"
-              >
-                <Text className="font-semibold text-background">
-                  {isResetting ? "Resetting..." : "Reset progress"}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {subjectNotice ? <Text className="text-sm text-muted">{subjectNotice}</Text> : null}
-
-          <View className="gap-3">
-            <Text className="text-lg font-semibold text-foreground">Lesson progress</Text>
-            {subject.chapters.map((chapter) => (
-              <View
-                key={chapter.id}
-                className="rounded-3xl border p-5 gap-4"
-                style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              >
-                <Text className="text-base font-semibold text-foreground">{chapter.name}</Text>
-
-                {chapter.lessons.map((lesson) => (
-                  <View
-                    key={lesson.id}
-                    className="rounded-2xl border p-4 gap-3"
-                    style={{ backgroundColor: colors.background, borderColor: colors.border }}
-                  >
-                    <View className="flex-row items-start justify-between gap-3">
-                      <View className="flex-1 gap-1">
-                        <Text className="text-base font-semibold text-foreground">{lesson.name}</Text>
-                        <Text className="text-sm text-muted">
-                          {Math.round(Number(lesson.completionPercentage) || 0)}% complete
-                        </Text>
-                      </View>
-
-                      <Pressable
-                        onPress={async () => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                          await toggleLessonCompletion(subject.id, lesson.id);
-                        }}
-                      >
-                        <Text className="text-sm font-semibold text-primary">
-                          {lesson.isCompleted ? "Reset" : "Mark done"}
-                        </Text>
-                      </Pressable>
-                    </View>
-
-                    <View
-                      className="h-2 rounded-full overflow-hidden"
-                      style={{ backgroundColor: colors.border }}
-                    >
-                      <View
-                        className="h-full rounded-full"
-                        style={{
-                          backgroundColor: lesson.isCompleted ? colors.success : colors.primary,
-                          width: `${Number(lesson.completionPercentage) || 0}%`,
-                        }}
+              <View style={styles.lessonColumn}>
+                {chapter.lessons.map((lesson, lessonIndex) => (
+                  <AppCard key={lesson.id} accentColor={accentColor} style={styles.lessonCard}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.label}>Lesson {lessonIndex + 1}</Text>
+                      <AppButton
+                        label="Delete"
+                        variant="danger"
+                        style={styles.inlineDangerButton}
+                        textStyle={styles.compactButtonLight}
+                        onPress={() => removeLesson(chapter.id, lesson.id)}
                       />
                     </View>
-                  </View>
+
+                    <AppTextInput
+                      placeholder="Lesson title"
+                      value={lesson.name}
+                      onChangeText={(value) => updateLessonName(chapter.id, lesson.id, value)}
+                    />
+                  </AppCard>
                 ))}
+
+                <AppButton
+                  label="Add Lesson"
+                  variant="secondary"
+                  icon={<MaterialCommunityIcons name="plus" size={20} color={premiumColors.text} />}
+                  onPress={() => addLessonToChapter(chapter.id)}
+                />
               </View>
+            </AppCard>
+          ))}
+
+          <View style={[styles.actionRow, stackCards && styles.columnStack]}>
+            <AppButton
+              label={isSavingStructure ? "Saving..." : "Save Structure"}
+              icon={<MaterialCommunityIcons name="check-circle-outline" size={20} color="#FFFFFF" />}
+              disabled={isSavingStructure}
+              style={styles.flexAction}
+              onPress={() => void handleSaveStructure()}
+            />
+            <AppButton
+              label={isResetting ? "Resetting..." : "Reset Progress"}
+              variant="danger"
+              icon={<MaterialCommunityIcons name="restore" size={20} color="#FFFFFF" />}
+              disabled={isResetting}
+              style={styles.flexAction}
+              onPress={() => void handleResetProgress()}
+            />
+          </View>
+        </AppCard>
+
+        {subjectNotice ? (
+          <AppCard accentColor={accentColor} style={styles.noticeCard}>
+            <Text style={styles.noticeText}>{subjectNotice}</Text>
+          </AppCard>
+        ) : null}
+
+        <View style={styles.sectionBlock}>
+          <AppSectionHeader
+            title="Lesson progress"
+            subtitle="Each lesson card moves with your saved study logs or manual completion toggles."
+          />
+          {subject.chapters.map((chapter) => (
+            <AppCard key={chapter.id} accentColor={accentColor}>
+              <Text style={typography.subjectName}>{chapter.name}</Text>
+
+              {chapter.lessons.map((lesson) => (
+                <AppCard key={lesson.id} accentColor={accentColor} style={styles.lessonProgressCard}>
+                  <View style={styles.subjectHeader}>
+                    <View style={styles.subjectTitleGroup}>
+                      <Text style={typography.subjectName}>{lesson.name}</Text>
+                      <Text style={typography.body}>
+                        {Math.round(Number(lesson.completionPercentage) || 0)}% complete
+                      </Text>
+                    </View>
+                    <AppButton
+                      label={lesson.isCompleted ? "Reset" : "Mark done"}
+                      variant="secondary"
+                      style={styles.compactButton}
+                      textStyle={styles.compactButtonText}
+                      onPress={async () => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        await toggleLessonCompletion(subject.id, lesson.id);
+                      }}
+                    />
+                  </View>
+
+                  <View style={uiStyles.progressTrack}>
+                    <View
+                      style={[
+                        uiStyles.progressFill,
+                        {
+                          width: `${Number(lesson.completionPercentage) || 0}%`,
+                          backgroundColor: lesson.isCompleted ? premiumColors.success : accentColor,
+                        },
+                      ]}
+                    />
+                  </View>
+                </AppCard>
+              ))}
+            </AppCard>
+          ))}
+        </View>
+
+        <AppCard>
+          <AppSectionHeader title="Resources" subtitle="Attach files and links that belong to this subject." />
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Resource title</Text>
+            <AppTextInput placeholder="Resource title" value={resourceTitle} onChangeText={setResourceTitle} />
+          </View>
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>File URL or local path</Text>
+            <AppTextInput placeholder="File URL or local path" value={resourceUrl} onChangeText={setResourceUrl} />
+          </View>
+
+          <AppButton
+            label="Pick File"
+            variant="secondary"
+            icon={<MaterialCommunityIcons name="paperclip" size={20} color={premiumColors.text} />}
+            onPress={async () => {
+              try {
+                const result = await DocumentPicker.getDocumentAsync({
+                  copyToCacheDirectory: true,
+                  multiple: false,
+                });
+
+                if (result.canceled || !result.assets?.[0]) {
+                  return;
+                }
+
+                const asset = result.assets[0];
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                const { localUri, size } = await copyPickedFileToStudyFlow(
+                  asset.uri,
+                  asset.name ?? "document",
+                );
+
+                setResourceUrl(localUri);
+                if (!resourceTitle.trim() && asset.name) {
+                  setResourceTitle(asset.name.replace(/\.[^/.]+$/, ""));
+                }
+
+                setSubjectNotice(
+                  size != null
+                    ? `Saved to StudyFlow folder (${Math.round(size / 1024)} KB).`
+                    : "Saved to StudyFlow folder.",
+                );
+              } catch {
+                setSubjectNotice("Could not import the file. Try again.");
+              }
+            }}
+          />
+
+          <View style={styles.chipWrap}>
+            {(["pdf", "image", "document", "link", "other"] as const).map((type) => (
+              <ChoiceChip
+                key={type}
+                label={type}
+                active={resourceType === type}
+                onPress={() => setResourceType(type)}
+              />
             ))}
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-lg font-semibold text-foreground">Resources</Text>
-
-            <TextInput
-              placeholder="Resource title"
-              value={resourceTitle}
-              onChangeText={setResourceTitle}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-
-            <TextInput
-              placeholder="File URL or local path"
-              value={resourceUrl}
-              onChangeText={setResourceUrl}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-
-            <Pressable
-              onPress={async () => {
-                try {
-                  const result = await DocumentPicker.getDocumentAsync({
-                    copyToCacheDirectory: true,
-                    multiple: false,
-                  });
-
-                  if (result.canceled || !result.assets?.[0]) {
-                    return;
-                  }
-
-                  const asset = result.assets[0];
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  const { localUri, size } = await copyPickedFileToStudyFlow(
-                    asset.uri,
-                    asset.name ?? "document",
-                  );
-
-                  setResourceUrl(localUri);
-                  if (!resourceTitle.trim() && asset.name) {
-                    setResourceTitle(asset.name.replace(/\.[^/.]+$/, ""));
-                  }
-
-                  setSubjectNotice(
-                    size != null
-                      ? `Saved to StudyFlow folder (${Math.round(size / 1024)} KB).`
-                      : "Saved to StudyFlow folder.",
-                  );
-                } catch {
-                  setSubjectNotice("Could not import the file. Try again.");
-                }
-              }}
-              style={({ pressed }) => ({
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl border border-border p-4 items-center"
-            >
-              <Text className="font-semibold text-foreground">Pick file (save to device)</Text>
-            </Pressable>
-
-            <View className="flex-row flex-wrap gap-2">
-              {(["pdf", "image", "document", "link", "other"] as const).map((type) => {
-                const isActive = resourceType === type;
-
-                return (
-                  <Pressable
-                    key={type}
-                    onPress={() => setResourceType(type)}
-                    style={({ pressed }) => ({
-                      backgroundColor: isActive ? colors.primary : colors.background,
-                      borderColor: isActive ? colors.primary : colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-full border px-4 py-2"
-                  >
-                    <Text className={isActive ? "text-background font-semibold" : "text-foreground"}>
-                      {type}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <TextInput
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Resource notes</Text>
+            <AppTextInput
               placeholder="Resource notes"
               value={resourceNotes}
               onChangeText={setResourceNotes}
-              placeholderTextColor={colors.muted}
               multiline
               numberOfLines={3}
-              style={{ textAlignVertical: "top" }}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
+          </View>
 
-            <Pressable
-              onPress={() => void handleAddResource()}
-              style={({ pressed }) => ({
-                backgroundColor:
-                  resourceTitle.trim() && resourceUrl.trim() && resourceActionId !== "create"
-                    ? colors.primary
-                    : colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">
-                {resourceActionId === "create" ? "Adding resource..." : "Add resource"}
-              </Text>
-            </Pressable>
+          <AppButton
+            label={resourceActionId === "create" ? "Adding Resource..." : "Add Resource"}
+            icon={<MaterialCommunityIcons name="folder-plus-outline" size={20} color="#FFFFFF" />}
+            disabled={!resourceTitle.trim() || !resourceUrl.trim() || resourceActionId === "create"}
+            onPress={() => void handleAddResource()}
+          />
 
-                {subject.resources.map((resource) => (
-                  <View
-                    key={resource.id}
-                className="rounded-2xl border p-4 gap-2"
-                style={{ backgroundColor: colors.background, borderColor: colors.border }}
-              >
-                <View className="flex-row items-start justify-between gap-3">
-                  <View className="flex-1 gap-1">
-                    <Text className="text-base font-semibold text-foreground">{resource.title}</Text>
-                    <Text className="text-sm text-muted">{resource.fileType}</Text>
+          {subject.resources.length === 0 ? (
+            <AppCard accentColor={accentColor} style={styles.innerCard}>
+              <Text style={typography.body}>No resources saved yet for this subject.</Text>
+            </AppCard>
+          ) : (
+            subject.resources.map((resource) => (
+              <AppCard key={resource.id} accentColor={accentColor} style={styles.innerCard}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.subjectTitleGroup}>
+                    <Text style={typography.subjectName}>{resource.title}</Text>
+                    <Text style={typography.body}>{resource.fileType}</Text>
                   </View>
-                  <Pressable
+                  <AppButton
+                    label={resourceActionId === resource.id ? "Deleting..." : "Delete"}
+                    variant="danger"
+                    style={styles.compactButton}
+                    textStyle={styles.compactButtonLight}
+                    disabled={resourceActionId === resource.id}
                     onPress={async () => {
                       try {
                         setResourceActionId(resource.id);
@@ -727,47 +649,154 @@ export default function SubjectDetailScreen() {
                         setResourceActionId(null);
                       }
                     }}
-                  >
-                    <Text className="text-sm font-semibold text-error">
-                      {resourceActionId === resource.id ? "Deleting..." : "Delete"}
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
-                {resource.notes ? <Text className="text-sm text-muted">{resource.notes}</Text> : null}
-                <Text className="text-xs text-muted">{resource.fileUrl}</Text>
-              </View>
-            ))}
-          </View>
+                {resource.notes ? <Text style={typography.body}>{resource.notes}</Text> : null}
+                <Text numberOfLines={2} style={typography.caption}>
+                  {resource.fileUrl}
+                </Text>
+              </AppCard>
+            ))
+          )}
+        </AppCard>
 
-          <View className="gap-3">
-            <Text className="text-lg font-semibold text-foreground">Study history</Text>
-            {subject.studyHistory.length === 0 ? (
-              <View
-                className="rounded-3xl border p-5"
-                style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              >
-                <Text className="text-sm text-muted">No study logs yet for this subject.</Text>
-              </View>
-            ) : (
-              subject.studyHistory.slice(0, 8).map((log) => (
-                <View
-                  key={log.id}
-                  className="rounded-3xl border p-5 gap-2"
-                  style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-                >
-                  <Text className="text-sm font-semibold text-foreground">
-                    {log.lessonName ?? "General study log"}
-                  </Text>
-                  <Text className="text-sm text-muted">{log.entry}</Text>
-                  <Text className="text-xs text-muted">
-                    {log.status} • +{Math.round(Number(log.progressUpdate) || 0)}% on {new Date(log.createdAt).toLocaleDateString()}
-                  </Text>
-                </View>
-              ))
-            )}
-          </View>
+        <View style={styles.sectionBlock}>
+          <AppSectionHeader
+            title="Study history"
+            subtitle="Recent saved sessions for this subject stay here for quick review."
+          />
+          {subject.studyHistory.length === 0 ? (
+            <AppCard>
+              <Text style={typography.body}>No study logs yet for this subject.</Text>
+            </AppCard>
+          ) : (
+            subject.studyHistory.slice(0, 8).map((log) => (
+              <AppCard key={log.id} accentColor={accentColor}>
+                <Text style={typography.subjectName}>{log.lessonName ?? "General study log"}</Text>
+                <Text style={typography.body}>{log.entry}</Text>
+                <Text style={typography.caption}>
+                  {log.status} • +{Math.round(Number(log.progressUpdate) || 0)}% on {new Date(log.createdAt).toLocaleDateString()}
+                </Text>
+              </AppCard>
+            ))
+          )}
         </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backButton: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  backLabel: {
+    color: premiumColors.indigo,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  subjectHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectTitleGroup: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  metaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  statTiles: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  formBlock: {
+    gap: spacing.sm,
+  },
+  label: {
+    ...typography.statLabel,
+  },
+  sectionTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  columnStack: {
+    flexDirection: "column",
+  },
+  innerCard: {
+    backgroundColor: premiumColors.surfaceMuted,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  lessonColumn: {
+    gap: spacing.sm,
+  },
+  lessonCard: {
+    backgroundColor: premiumColors.surface,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  flexAction: {
+    flex: 1,
+  },
+  noticeText: {
+    color: premiumColors.indigo,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  noticeCard: {
+    backgroundColor: premiumColors.surfaceMuted,
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  lessonProgressCard: {
+    backgroundColor: premiumColors.surfaceMuted,
+  },
+  compactButton: {
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  inlineDangerButton: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  compactButtonText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  compactButtonLight: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  chipWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+});

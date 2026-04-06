@@ -1,9 +1,11 @@
 import React from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+
 import { useStudyData } from "@/app/context/study-data-context";
-import { ScreenContainer } from "@/components/screen-container";
+import { AppScreen } from "@/components/app-screen";
+import { AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { ProgressRing } from "@/components/study/progress-ring";
-import { useColors } from "@/hooks/use-colors";
+import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
 const formatProgress = (value: number) => {
   if (value <= 0) {
@@ -18,208 +20,213 @@ const formatProgress = (value: number) => {
 };
 
 export default function AnalyticsScreen() {
-  const colors = useColors();
+  const { width } = useWindowDimensions();
   const { isReady, analytics, subjectsOverview, weeklyReports } = useStudyData();
+  const stackCards = width < 390;
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   const projection = analytics.projection;
+  const projectionStatus = projection?.status ?? "on_track";
+  const projectionStatusColor =
+    projectionStatus === "behind"
+      ? premiumColors.danger
+      : projectionStatus === "at_risk"
+        ? premiumColors.warning
+        : premiumColors.success;
+  const projectionWidth =
+    projectionStatus === "behind" ? "34%" : projectionStatus === "at_risk" ? "58%" : "84%";
+  const showRecommendedPace = projectionStatus !== "on_track";
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Analytics</Text>
-            <Text className="text-base text-muted">
-              Overall progress is weighted by coefficient, and the projection estimates whether you can finish before your earliest exam.
-            </Text>
+    <AppScreen tabBarPadding>
+      <View style={styles.page}>
+        <AppSectionHeader
+          title="Analytics"
+          subtitle="Overall progress is weighted by coefficient, and the projection estimates whether you can finish before your earliest exam."
+        />
+
+        <AppCard>
+          <ProgressRing
+            progress={analytics.overallProgress}
+            helper={`${analytics.subjectCount} subjects in your workspace`}
+          />
+
+          <View style={[styles.statRow, stackCards && styles.stackColumn]}>
+            <StatTile label="Lessons completed" value={analytics.totalLessonsCompleted} />
+            <StatTile label="Lessons remaining" value={analytics.totalLessonsRemaining} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-5"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <ProgressRing
-              progress={analytics.overallProgress}
-              helper={`${analytics.subjectCount} subjects in your workspace`}
-            />
-
-            <View className="flex-row gap-3">
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Lessons completed</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">
-                  {analytics.totalLessonsCompleted}
-                </Text>
-              </View>
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Lessons remaining</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">
-                  {analytics.totalLessonsRemaining}
-                </Text>
-              </View>
-            </View>
-
-            <View className="flex-row gap-3">
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Weekly logs</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">
-                  {analytics.lessonsPerWeek}/{analytics.weeklyLogTarget}
-                </Text>
-              </View>
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Current streak</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">{analytics.currentStreak}d</Text>
-              </View>
-            </View>
+          <View style={[styles.statRow, stackCards && styles.stackColumn]}>
+            <StatTile label="Weekly logs" value={`${analytics.lessonsPerWeek}/${analytics.weeklyLogTarget}`} />
+            <StatTile label="Current streak" value={`${analytics.currentStreak}d`} />
           </View>
+        </AppCard>
 
-          {projection ? (
-            <View
-              className="rounded-3xl border p-5 gap-4"
-              style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-            >
-              <Text className="text-lg font-semibold text-foreground">Exam progress predictor</Text>
-              <Text className="text-sm text-muted">{projection.summary}</Text>
+        {projection ? (
+          <AppCard>
+            <AppSectionHeader title="Exam progress predictor" subtitle={projection.summary} />
 
+            <View style={uiStyles.progressTrack}>
               <View
-                className="h-3 rounded-full overflow-hidden"
-                style={{ backgroundColor: colors.border }}
-              >
-                <View
-                  className="h-full rounded-full"
-                  style={{
-                    backgroundColor: projection.onTrack ? colors.success : colors.warning,
-                    width: projection.onTrack ? "72%" : "42%",
-                  }}
+                style={[
+                  uiStyles.progressFill,
+                  {
+                    width: projectionWidth,
+                    backgroundColor: projectionStatusColor,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={[styles.statRow, stackCards && styles.stackColumn]}>
+              <StatTile
+                label="Predicted finish"
+                value={
+                  projection.predictedCompletionDate
+                    ? new Date(projection.predictedCompletionDate).toLocaleDateString()
+                    : "Not enough data"
+                }
+              />
+              {showRecommendedPace ? (
+                <StatTile
+                  label="Recommended pace"
+                  value={`${projection.recommendedLessonsPerWeek} lessons/week`}
                 />
-              </View>
-
-              <View className="flex-row gap-3">
-                <View
-                  className="flex-1 rounded-2xl p-4"
-                  style={{ backgroundColor: colors.background }}
-                >
-                  <Text className="text-xs text-muted">Predicted finish</Text>
-                  <Text className="mt-1 text-sm font-semibold text-foreground">
-                    {projection.predictedCompletionDate
-                      ? new Date(projection.predictedCompletionDate).toLocaleDateString()
-                      : "Not enough data"}
-                  </Text>
-                </View>
-                <View
-                  className="flex-1 rounded-2xl p-4"
-                  style={{ backgroundColor: colors.background }}
-                >
-                  <Text className="text-xs text-muted">Recommended pace</Text>
-                  <Text className="mt-1 text-sm font-semibold text-foreground">
-                    {projection.recommendedLessonsPerWeek} lessons/week
-                  </Text>
-                </View>
-              </View>
-
-              <Text
-                className="text-sm font-semibold"
-                style={{ color: projection.onTrack ? colors.success : colors.warning }}
-              >
-                {projection.onTrack ? "You are on track. Keep going." : "You need a faster pace to finish on time."}
-              </Text>
+              ) : (
+                <StatTile
+                  label="Status"
+                  value={projection.statusLabel}
+                  helper={projection.examDate ? `Exam ${new Date(projection.examDate).toLocaleDateString()}` : undefined}
+                />
+              )}
             </View>
-          ) : null}
 
-          <View className="gap-3">
-            <Text className="text-lg font-semibold text-foreground">Subject performance</Text>
-            {subjectsOverview.map((subject) => {
+            <Text style={[typography.body, { color: projectionStatusColor, fontWeight: "700" }]}>
+              {projection.statusLabel}
+            </Text>
+          </AppCard>
+        ) : null}
+
+        <View style={styles.sectionBlock}>
+          <Text style={typography.sectionHeader}>Subject performance</Text>
+          <FlatList
+            data={subjectsOverview}
+            keyExtractor={(item) => item.id}
+            scrollEnabled={false}
+            contentContainerStyle={styles.flatSection}
+            renderItem={({ item: subject }) => {
               const progress = Number(subject.averageLessonProgress) || 0;
+              const accent = getSubjectCardAccent(subject.name);
 
               return (
-                <View
-                  key={subject.id}
-                  className="rounded-3xl border p-5 gap-3"
-                  style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-                >
-                  <View className="flex-row items-start justify-between gap-3">
-                    <View className="flex-1 gap-1">
-                      <Text className="text-lg font-semibold text-foreground">{subject.name}</Text>
-                      <Text className="text-sm text-muted">
+                <AppCard accentColor={accent}>
+                  <View style={styles.subjectHeader}>
+                    <View style={styles.subjectInfo}>
+                      <Text style={typography.subjectName}>{subject.name}</Text>
+                      <Text style={typography.body}>
                         {subject.completedLessons}/{subject.totalLessons} lessons complete
                       </Text>
                     </View>
-                    <Text className="text-sm font-semibold text-foreground">
-                      Coef {subject.coefficient}
-                    </Text>
+                    <SubjectBadge subjectName={subject.name} label={`Coef ${subject.coefficient}`} />
                   </View>
 
-                  <View
-                    className="h-3 rounded-full overflow-hidden"
-                    style={{ backgroundColor: colors.border }}
-                  >
+                  <View style={uiStyles.progressTrack}>
                     <View
-                      className="h-full rounded-full"
-                      style={{
-                        backgroundColor: colors.primary,
-                        width: `${progress}%`,
-                        minWidth: progress > 0 ? 10 : 0,
-                      }}
+                      style={[
+                        uiStyles.progressFill,
+                        {
+                          width: `${progress}%`,
+                          minWidth: progress > 0 ? 10 : 0,
+                          backgroundColor: accent,
+                        },
+                      ]}
                     />
                   </View>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <Text className="text-sm text-muted">{formatProgress(progress)}% complete</Text>
-                    <Text className="text-sm text-muted">{subject.remainingLessons} remaining</Text>
-                    <Text className="text-sm text-muted">{subject.resourceCount} resources</Text>
+                  <View style={styles.metaRow}>
+                    <Text style={typography.caption}>{formatProgress(progress)}% complete</Text>
+                    <Text style={typography.caption}>{subject.remainingLessons} remaining</Text>
+                    <Text style={typography.caption}>{subject.resourceCount} resources</Text>
                   </View>
-                </View>
+                </AppCard>
               );
-            })}
-          </View>
+            }}
+          />
+        </View>
 
-          {weeklyReports.length > 0 ? (
-            <View className="gap-3">
-              <Text className="text-lg font-semibold text-foreground">Weekly reports</Text>
-              {weeklyReports.slice(0, 6).map((report) => (
-                <View
-                  key={report.id}
-                  className="rounded-3xl border p-5 gap-3"
-                  style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-                >
-                  <Text className="text-sm font-semibold text-foreground">
+        {weeklyReports.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <Text style={typography.sectionHeader}>Weekly reports</Text>
+            <FlatList
+              data={weeklyReports.slice(0, 6)}
+              keyExtractor={(item) => item.id}
+              scrollEnabled={false}
+              contentContainerStyle={styles.flatSection}
+              renderItem={({ item: report }) => (
+                <AppCard>
+                  <Text style={typography.subjectName}>
                     Week of {new Date(report.weekStartDate).toLocaleDateString()}
                   </Text>
-                  <Text className="text-sm text-muted">{report.motivationalFeedback}</Text>
-                  <View className="flex-row flex-wrap gap-3">
-                    <Text className="text-sm text-foreground">Lessons: {report.lessonsCompleted}</Text>
-                    <Text className="text-sm text-foreground">
-                      Progress: +{Math.round(report.progressGained)}%
-                    </Text>
-                    <Text className="text-sm text-foreground">Study days: {report.studyDays}/7</Text>
+                  <Text style={typography.body}>{report.motivationalFeedback}</Text>
+                  <View style={styles.metaRow}>
+                    <Text style={typography.caption}>Lessons: {report.lessonsCompleted}</Text>
+                    <Text style={typography.caption}>Progress: +{Math.round(report.progressGained)}%</Text>
+                    <Text style={typography.caption}>Study days: {report.studyDays}/7</Text>
                   </View>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </View>
-      </ScrollView>
-    </ScreenContainer>
+                </AppCard>
+              )}
+            />
+          </View>
+        ) : null}
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  stackColumn: {
+    flexDirection: "column",
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  flatSection: {
+    gap: spacing.md,
+  },
+  subjectHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectInfo: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  metaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+});

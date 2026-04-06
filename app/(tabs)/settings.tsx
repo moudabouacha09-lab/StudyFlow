@@ -1,17 +1,20 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
+
 import { useStudyData } from "@/app/context/study-data-context";
-import { ScreenContainer } from "@/components/screen-container";
-import { useColors } from "@/hooks/use-colors";
+import { AppScreen } from "@/components/app-screen";
+import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
+import { premiumColors, spacing, typography } from "@/constants/premium-ui";
 
 export default function SettingsScreen() {
-  const colors = useColors();
   const router = useRouter();
+  const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, resetSubjectProgress } = useStudyData();
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [resettingSubjectId, setResettingSubjectId] = useState<string | null>(null);
+  const stackCards = width < 390;
 
   const handleReset = async (subjectId: string) => {
     try {
@@ -32,123 +35,125 @@ export default function SettingsScreen() {
 
   if (!isReady) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={colors.primary} />
+      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={premiumColors.indigo} />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6 pb-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Settings</Text>
-            <Text className="text-base text-muted">
-              This offline build saves your study data on the device. Resetting progress keeps the curriculum, files, and notes.
-            </Text>
+    <AppScreen tabBarPadding>
+      <View style={styles.page}>
+        <AppSectionHeader
+          title="Settings"
+          subtitle="This offline build saves your study data on the device. Resetting progress keeps the curriculum, files, and notes."
+        />
+
+        <AppCard>
+          <AppSectionHeader
+            title="Offline storage"
+            subtitle="Subjects, lessons, logs, progress bars, reports, and coach priorities are stored locally on this device."
+          />
+
+          <View style={[styles.statRow, stackCards && styles.stackColumn]}>
+            <StatTile label="Weekly target" value={analytics.weeklyLogTarget} />
+            <StatTile label="Logs remaining" value={analytics.weeklyLogsRemaining} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-lg font-semibold text-foreground">Offline storage</Text>
-            <Text className="text-sm text-muted">
-              Subjects, lessons, logs, progress bars, reports, and coach priorities are stored locally on this device with no AI or server required.
-            </Text>
+          <AppButton
+            label="Add Another Subject"
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/setup/step1-subjects");
+            }}
+          />
+        </AppCard>
 
-            <View className="flex-row gap-3">
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Weekly target</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">{analytics.weeklyLogTarget}</Text>
-              </View>
-              <View
-                className="flex-1 rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-xs text-muted">Logs remaining</Text>
-                <Text className="mt-1 text-2xl font-bold text-foreground">{analytics.weeklyLogsRemaining}</Text>
-              </View>
-            </View>
+        {settingsMessage ? <Text style={styles.message}>{settingsMessage}</Text> : null}
 
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push("/setup/step1-subjects");
-              }}
-              style={({ pressed }) => ({
-                backgroundColor: colors.primary,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background">Add another subject</Text>
-            </Pressable>
-          </View>
-
-          {settingsMessage ? <Text className="text-sm text-muted">{settingsMessage}</Text> : null}
-
-          <View className="gap-3">
-            <Text className="text-lg font-semibold text-foreground">Subject management</Text>
-            {subjectsOverview.map((subject) => (
-              <View
-                key={subject.id}
-                className="rounded-3xl border p-5 gap-4"
-                style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              >
-                <View className="flex-row items-start justify-between gap-3">
-                  <View className="flex-1 gap-1">
-                    <Text className="text-lg font-semibold text-foreground">{subject.name}</Text>
-                    <Text className="text-sm text-muted">
-                      {subject.completedLessons}/{subject.totalLessons} lessons complete
-                    </Text>
-                  </View>
-                  <Text className="text-sm font-semibold text-foreground">Coef {subject.coefficient}</Text>
+        <View style={styles.sectionBlock}>
+          <Text style={typography.sectionHeader}>Subject management</Text>
+          {subjectsOverview.map((subject) => (
+            <AppCard key={subject.id} accentColor={getSubjectCardAccent(subject.name)}>
+              <View style={styles.subjectRow}>
+                <View style={styles.subjectInfo}>
+                  <Text style={typography.subjectName}>{subject.name}</Text>
+                  <Text style={typography.body}>
+                    {subject.completedLessons}/{subject.totalLessons} lessons complete
+                  </Text>
                 </View>
-
-                <View className="flex-row gap-3">
-                  <Pressable
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      router.push({
-                        pathname: "/subject/[subjectId]",
-                        params: { subjectId: subject.id },
-                      });
-                    }}
-                    style={({ pressed }) => ({
-                      backgroundColor: colors.primary,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="flex-1 rounded-2xl p-4 items-center"
-                  >
-                    <Text className="font-semibold text-background">Open workspace</Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => void handleReset(subject.id)}
-                    style={({ pressed }) => ({
-                      backgroundColor:
-                        resettingSubjectId === subject.id ? colors.border : colors.error,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="flex-1 rounded-2xl p-4 items-center"
-                  >
-                    <Text className="font-semibold text-background">
-                      {resettingSubjectId === subject.id ? "Resetting..." : "Reset progress"}
-                    </Text>
-                  </Pressable>
-                </View>
+                <SubjectBadge subjectName={subject.name} label={`Coef ${subject.coefficient}`} />
               </View>
-            ))}
-          </View>
+
+              <View style={[styles.actionRow, stackCards && styles.stackColumn]}>
+                <AppButton
+                  label="Open Workspace"
+                  style={styles.flexAction}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    router.push({
+                      pathname: "/subject/[subjectId]",
+                      params: { subjectId: subject.id },
+                    });
+                  }}
+                />
+                <AppButton
+                  label={resettingSubjectId === subject.id ? "Resetting..." : "Reset Progress"}
+                  variant="danger"
+                  style={styles.flexAction}
+                  disabled={resettingSubjectId === subject.id}
+                  onPress={() => void handleReset(subject.id)}
+                />
+              </View>
+            </AppCard>
+          ))}
         </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  stackColumn: {
+    flexDirection: "column",
+  },
+  message: {
+    color: premiumColors.indigo,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  subjectRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  subjectInfo: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  flexAction: {
+    flex: 1,
+  },
+});

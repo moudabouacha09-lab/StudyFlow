@@ -4,18 +4,24 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "base": {
+      "node": "20.19.4"
+    },
     "production": {
+      "extends": "base",
       "android": {
         "buildType": "apk"
       }
     },
     "preview": {
+      "extends": "base",
       "android": {
         "buildType": "apk"
       },
       "distribution": "internal"
     },
     "development": {
+      "extends": "base",
       "developmentClient": true,
       "distribution": "internal",
       "android": {

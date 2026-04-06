@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { ScreenContainer } from "@/components/screen-container";
+
 import { useSetup } from "@/app/context/setup-context";
-import { useColors } from "@/hooks/use-colors";
+import { AppScreen } from "@/components/app-screen";
+import { AppTextInput } from "@/components/app-text-input";
+import { AppButton, AppCard, AppSectionHeader } from "@/components/premium-ui";
+import { spacing, typography } from "@/constants/premium-ui";
 
 type LessonDraft = {
   id: string;
@@ -135,8 +138,8 @@ const buildCurriculumText = (subjectName: string, chapters: ChapterDraft[], note
 };
 
 export default function Step2Curriculum() {
-  const colors = useColors();
   const router = useRouter();
+  const { width } = useWindowDimensions();
   const { setup, updateSubject, setCurrentSubjectIndex, goToStep } = useSetup();
   const currentSubject = setup.subjects[setup.currentSubjectIndex];
   const parsedCurriculum = useMemo(
@@ -156,9 +159,18 @@ export default function Step2Curriculum() {
     setExamDate(currentSubject?.examDate ?? "");
     setChapters(parsedCurriculum.chapters);
     setNotes(parsedCurriculum.notes || currentSubject?.notes || "");
-  }, [currentSubject?.coefficient, currentSubject?.examDate, currentSubject?.id, currentSubject?.name, currentSubject?.notes, parsedCurriculum.chapters, parsedCurriculum.notes]);
+  }, [
+    currentSubject?.coefficient,
+    currentSubject?.examDate,
+    currentSubject?.id,
+    currentSubject?.name,
+    currentSubject?.notes,
+    parsedCurriculum.chapters,
+    parsedCurriculum.notes,
+  ]);
 
   const isLastSubject = setup.currentSubjectIndex === setup.subjects.length - 1;
+  const stackActions = width < 390;
   const normalizedSubjectName = subjectName.trim() || currentSubject?.name || "Subject";
   const curriculum = buildCurriculumText(normalizedSubjectName, chapters, notes);
   const hasStructuredLessons = chapters.some(
@@ -270,224 +282,212 @@ export default function Step2Curriculum() {
 
   if (!currentSubject) {
     return (
-      <ScreenContainer className="p-6">
-        <View className="flex-1 justify-center gap-4">
-          <Text className="text-2xl font-bold text-foreground">No subject selected</Text>
-          <Text className="text-base text-muted">
-            Go back and add at least one subject before editing curriculum.
+      <AppScreen scroll={false} showNetworkIndicator={false} contentClassName="justify-center">
+        <View style={styles.emptyState}>
+          <Text style={typography.appTitle}>No subject selected</Text>
+          <Text style={typography.body}>
+            Go back and add at least one subject before editing your curriculum.
           </Text>
-          <Pressable
+          <AppButton
+            label="Back to Subjects"
             onPress={() => {
               goToStep(1);
               router.replace("/setup/step1-subjects");
             }}
-            style={({ pressed }) => ({
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.92 : 1,
-            })}
-            className="rounded-2xl p-4 items-center"
-          >
-            <Text className="font-semibold text-background">Back to subjects</Text>
-          </Pressable>
+          />
         </View>
-      </ScreenContainer>
+      </AppScreen>
     );
   }
 
   return (
-    <ScreenContainer className="p-6">
-      <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-        <View className="gap-6">
-          <View className="gap-2">
-            <Text className="text-3xl font-bold text-foreground">Build Subject Structure</Text>
-            <Text className="text-base text-muted">
-              Type the chapters and lessons exactly how you study them so progress can move with simple logic.
-            </Text>
-            <Text className="text-sm text-muted">
-              Subject {setup.currentSubjectIndex + 1} of {setup.subjects.length}
-            </Text>
+    <AppScreen showNetworkIndicator={false}>
+      <View style={styles.page}>
+        <View style={styles.heroBlock}>
+          <Text style={styles.eyebrow}>SUBJECT BUILDER</Text>
+          <Text style={typography.appTitle}>Build subject structure</Text>
+          <Text style={typography.body}>
+            Type the chapters and lessons exactly how you study them so progress can move with simple offline logic.
+          </Text>
+          <Text style={typography.caption}>
+            Subject {setup.currentSubjectIndex + 1} of {setup.subjects.length}
+          </Text>
+        </View>
+
+        <AppCard>
+          <AppSectionHeader title="Subject settings" subtitle="Set the name, weight, and exam date for this subject." />
+
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Subject name</Text>
+            <AppTextInput placeholder="French" value={subjectName} onChangeText={setSubjectName} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-lg font-semibold text-foreground">Subject settings</Text>
-
-            <TextInput
-              placeholder="Subject name"
-              value={subjectName}
-              onChangeText={setSubjectName}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-
-            <TextInput
-              placeholder="Coefficient"
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Coefficient</Text>
+            <AppTextInput
+              placeholder="1"
               value={coefficient}
               onChangeText={setCoefficient}
-              placeholderTextColor={colors.muted}
               keyboardType="numeric"
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
+          </View>
 
-            <TextInput
-              placeholder="Exam date (YYYY-MM-DD)"
+          <View style={styles.formBlock}>
+            <Text style={styles.label}>Exam date</Text>
+            <AppTextInput
+              placeholder="YYYY-MM-DD"
               value={examDate}
               onChangeText={setExamDate}
-              placeholderTextColor={colors.muted}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
             />
+          </View>
+        </AppCard>
 
-            <View
-              className="rounded-2xl p-4"
-              style={{ backgroundColor: colors.background }}
-            >
-              <Text className="text-sm font-semibold text-foreground">Manual subject setup</Text>
-              <Text className="mt-1 text-sm text-muted">
-                These chapters and lessons drive your progress bar, subject balance, and coach priorities.
-              </Text>
-            </View>
+        <AppCard>
+          <View style={[styles.rowBetween, stackActions && styles.columnStack]}>
+            <AppSectionHeader
+              title="Chapters and lessons"
+              subtitle="Each chapter contains the lessons you want the progress bar to follow."
+            />
+            <AppButton label="Add Chapter" variant="secondary" onPress={addChapter} />
           </View>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <View className="flex-row items-center justify-between">
-              <View className="gap-1 flex-1 pr-4">
-                <Text className="text-lg font-semibold text-foreground">Chapters and lessons</Text>
-                <Text className="text-sm text-muted">
-                  Each subject is structured as chapters, and each chapter contains lessons.
-                </Text>
-              </View>
-
-              <Pressable
-                onPress={addChapter}
-                style={({ pressed }) => ({
-                  backgroundColor: colors.primary,
-                  opacity: pressed ? 0.92 : 1,
-                })}
-                className="rounded-full px-4 py-2"
-              >
-                <Text className="font-semibold text-background">Add chapter</Text>
-              </Pressable>
+          {chapters.length === 0 ? (
+            <View style={styles.helperPanel}>
+              <Text style={typography.body}>
+                No chapters yet. Add a chapter and at least one lesson to continue.
+              </Text>
             </View>
+          ) : null}
 
-            {chapters.length === 0 && (
-              <View
-                className="rounded-2xl p-4"
-                style={{ backgroundColor: colors.background }}
-              >
-                <Text className="text-sm text-muted">
-                  No chapters yet. Add a chapter and at least one lesson to continue.
+          {chapters.map((chapter, chapterIndex) => (
+            <View key={chapter.id} style={styles.chapterCard}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.label}>Chapter {chapterIndex + 1}</Text>
+                <Text style={styles.deleteLink} onPress={() => removeChapter(chapter.id)}>
+                  Delete chapter
                 </Text>
               </View>
-            )}
 
-            {chapters.map((chapter, chapterIndex) => (
-              <View
-                key={chapter.id}
-                className="rounded-2xl border p-4 gap-4"
-                style={{ backgroundColor: colors.background, borderColor: colors.border }}
-              >
-                <View className="flex-row items-center justify-between gap-3">
-                  <Text className="text-sm font-semibold text-muted">Chapter {chapterIndex + 1}</Text>
-                  <Pressable onPress={() => removeChapter(chapter.id)}>
-                    <Text className="text-sm font-semibold text-error">Delete chapter</Text>
-                  </Pressable>
-                </View>
+              <AppTextInput
+                placeholder="Chapter title"
+                value={chapter.name}
+                onChangeText={(value) => updateChapterName(chapter.id, value)}
+              />
 
-                <TextInput
-                  placeholder="Chapter title"
-                  value={chapter.name}
-                  onChangeText={(value) => updateChapterName(chapter.id, value)}
-                  placeholderTextColor={colors.muted}
-                  className="rounded-2xl border border-border bg-surface p-4 text-foreground"
-                />
-
-                <View className="gap-3">
-                  {chapter.lessons.map((lesson, lessonIndex) => (
-                    <View key={lesson.id} className="gap-2">
-                      <View className="flex-row items-center justify-between">
-                        <Text className="text-xs font-semibold text-muted">
-                          Lesson {lessonIndex + 1}
-                        </Text>
-                        <Pressable onPress={() => removeLesson(chapter.id, lesson.id)}>
-                          <Text className="text-xs font-semibold text-error">Delete lesson</Text>
-                        </Pressable>
-                      </View>
-
-                      <TextInput
-                        placeholder="Lesson title"
-                        value={lesson.name}
-                        onChangeText={(value) => updateLessonName(chapter.id, lesson.id, value)}
-                        placeholderTextColor={colors.muted}
-                        className="rounded-2xl border border-border bg-surface p-4 text-foreground"
-                      />
+              <View style={styles.lessonBlock}>
+                {chapter.lessons.map((lesson, lessonIndex) => (
+                  <View key={lesson.id} style={styles.lessonCard}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.label}>Lesson {lessonIndex + 1}</Text>
+                      <Text style={styles.deleteLink} onPress={() => removeLesson(chapter.id, lesson.id)}>
+                        Delete lesson
+                      </Text>
                     </View>
-                  ))}
 
-                  <Pressable
-                    onPress={() => addLessonToChapter(chapter.id)}
-                    style={({ pressed }) => ({
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.92 : 1,
-                    })}
-                    className="rounded-2xl border p-4 items-center"
-                  >
-                    <Text className="font-semibold text-foreground">Add lesson</Text>
-                  </Pressable>
-                </View>
+                    <AppTextInput
+                      placeholder="Lesson title"
+                      value={lesson.name}
+                      onChangeText={(value) => updateLessonName(chapter.id, lesson.id, value)}
+                    />
+                  </View>
+                ))}
+
+                <AppButton label="Add Lesson" variant="secondary" onPress={() => addLessonToChapter(chapter.id)} />
               </View>
-            ))}
-          </View>
+            </View>
+          ))}
+        </AppCard>
 
-          <View
-            className="rounded-3xl border p-5 gap-4"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <Text className="text-lg font-semibold text-foreground">Additional notes</Text>
-            <TextInput
-              placeholder="Add syllabus notes, exam goals, or reminders for this subject"
-              value={notes}
-              onChangeText={setNotes}
-              placeholderTextColor={colors.muted}
-              multiline
-              numberOfLines={6}
-              style={{ textAlignVertical: "top" }}
-              className="rounded-2xl border border-border bg-background p-4 text-foreground"
-            />
-          </View>
+        <AppCard>
+          <AppSectionHeader title="Additional notes" subtitle="Add syllabus reminders, exam goals, or study notes for this subject." />
+          <AppTextInput
+            placeholder="Add syllabus notes, exam goals, or reminders for this subject"
+            value={notes}
+            onChangeText={setNotes}
+            multiline
+            numberOfLines={6}
+          />
+        </AppCard>
 
-          <View className="gap-3 pb-6">
-            <Pressable
-              onPress={handleContinue}
-              disabled={!canContinue}
-              style={({ pressed }) => ({
-                backgroundColor: canContinue ? colors.primary : colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl p-4 items-center"
-            >
-              <Text className="font-semibold text-background text-base">
-                {isLastSubject ? "Continue to Final Setup" : "Save and continue"}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={handleGoBack}
-              style={({ pressed }) => ({
-                borderColor: colors.border,
-                opacity: pressed ? 0.92 : 1,
-              })}
-              className="rounded-2xl border p-4 items-center"
-            >
-              <Text className="font-semibold text-foreground">Back</Text>
-            </Pressable>
-          </View>
+        <View style={[styles.footerActions, stackActions && styles.columnStack]}>
+          <AppButton
+            label={isLastSubject ? "Continue to Final Setup" : "Save and Continue"}
+            disabled={!canContinue}
+            style={styles.footerButton}
+            onPress={handleContinue}
+          />
+          <AppButton
+            label="Back"
+            variant="secondary"
+            style={styles.footerButton}
+            onPress={handleGoBack}
+          />
         </View>
-      </ScrollView>
-    </ScreenContainer>
+      </View>
+    </AppScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    gap: spacing.lg,
+  },
+  heroBlock: {
+    gap: spacing.sm,
+  },
+  eyebrow: {
+    color: "#4C4FD4",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  emptyState: {
+    flex: 1,
+    gap: spacing.md,
+    justifyContent: "center",
+  },
+  formBlock: {
+    gap: spacing.sm,
+  },
+  label: {
+    ...typography.statLabel,
+  },
+  helperPanel: {
+    backgroundColor: "#F1F4F8",
+    borderRadius: 16,
+    padding: spacing.md,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  columnStack: {
+    flexDirection: "column",
+  },
+  chapterCard: {
+    borderRadius: 16,
+    backgroundColor: "#F8FAFC",
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  lessonBlock: {
+    gap: spacing.sm,
+  },
+  lessonCard: {
+    gap: spacing.sm,
+  },
+  deleteLink: {
+    color: "#E45555",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  footerActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  footerButton: {
+    flex: 1,
+  },
+});

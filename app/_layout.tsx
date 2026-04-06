@@ -3,8 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import "react-native-reanimated";
-import { Platform } from "react-native";
+import { Platform, Text, TextInput } from "react-native";
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
 import {
@@ -16,6 +15,7 @@ import {
 import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { StudyDataProvider } from "@/app/context/study-data-context";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
+import { Fonts } from "@/constants/theme";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -23,6 +23,32 @@ const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
 export const unstable_settings = {
   anchor: "(tabs)",
 };
+
+let typographyApplied = false;
+
+function applyGlobalTypography() {
+  if (typographyApplied) {
+    return;
+  }
+
+  typographyApplied = true;
+
+  const baseFontFamily = Fonts.sans;
+  const TextComponent = Text as typeof Text & { defaultProps?: Record<string, unknown> };
+  const TextInputComponent = TextInput as typeof TextInput & { defaultProps?: Record<string, unknown> };
+
+  TextComponent.defaultProps = {
+    ...TextComponent.defaultProps,
+    maxFontSizeMultiplier: 1.12,
+    style: [{ fontFamily: baseFontFamily, letterSpacing: 0.1 }, TextComponent.defaultProps?.style],
+  };
+
+  TextInputComponent.defaultProps = {
+    ...TextInputComponent.defaultProps,
+    maxFontSizeMultiplier: 1.08,
+    style: [{ fontFamily: baseFontFamily, letterSpacing: 0.1 }, TextInputComponent.defaultProps?.style],
+  };
+}
 
 export default function RootLayout() {
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
@@ -33,6 +59,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     initManusRuntime();
+    applyGlobalTypography();
   }, []);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
@@ -68,9 +95,10 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="setup" />
           <Stack.Screen name="oauth/callback" />
+          <Stack.Screen name="resource-viewer" />
           <Stack.Screen name="subject/[subjectId]" />
         </Stack>
-        <StatusBar style="auto" />
+        <StatusBar style="dark" />
       </StudyDataProvider>
     </GestureHandlerRootView>
   );
