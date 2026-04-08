@@ -1,15 +1,18 @@
 import NetInfo from "@react-native-community/netinfo";
 import React, { useMemo, useState } from "react";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import * as IntentLauncher from "expo-intent-launcher";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
@@ -25,6 +28,18 @@ const formatGroupLabel = (value: Date) =>
     day: "numeric",
     year: "numeric",
   });
+
+const normalizeFileUri = (fileUrl: string) => {
+  if (/^(file|content):\/\//i.test(fileUrl)) {
+    return fileUrl;
+  }
+
+  if (fileUrl.startsWith("/")) {
+    return `file://${fileUrl}`;
+  }
+
+  return fileUrl;
+};
 
 export default function StudySpaceScreen() {
   const router = useRouter();
@@ -59,6 +74,7 @@ export default function StudySpaceScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       const looksLikeImage =
         resource.fileType === "image" || /\.(png|jpe?g|gif|webp|bmp)$/i.test(resource.fileUrl);
+      const looksLikePdf = resource.fileType === "pdf" || /\.pdf$/i.test(resource.fileUrl);
 
       if (/^https?:\/\//i.test(resource.fileUrl)) {
         const networkState = await NetInfo.fetch();
@@ -82,20 +98,29 @@ export default function StudySpaceScreen() {
         return;
       }
 
-      const fileUri = resource.fileUrl.startsWith("file://")
-        ? resource.fileUrl
-        : resource.fileUrl.startsWith("/")
-          ? `file://${resource.fileUrl}`
-          : resource.fileUrl;
+      const fileUri = normalizeFileUri(resource.fileUrl);
+
+      if (Platform.OS === "android") {
+        const contentUri = fileUri.startsWith("content://")
+          ? fileUri
+          : await FileSystem.getContentUriAsync(fileUri);
+
+        await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+          data: contentUri,
+          flags: 1,
+          type: looksLikePdf ? "application/pdf" : undefined,
+        });
+        return;
+      }
 
       await Linking.openURL(fileUri);
-    } catch {
-      if (resource.fileType === "pdf") {
+    } catch (error) {
+      if (resource.fileType === "pdf" || /\.pdf$/i.test(resource.fileUrl)) {
         Alert.alert("No PDF app found", "Please install a PDF reader app");
         return;
       }
 
-      setSpaceNotice("Could not open this resource.");
+      setSpaceNotice(error instanceof Error ? error.message : "Could not open this resource.");
     }
   };
 
@@ -110,7 +135,7 @@ export default function StudySpaceScreen() {
   }
 
   return (
-    <AppScreen scroll={false} tabBarPadding>
+    <AppScreen scroll={false} horizontalPadding={0} topPadding={0} contentStyle={styles.screenContent}>
       <FlatList
         data={groupedResources}
         keyExtractor={([groupLabel]) => groupLabel}
@@ -236,12 +261,17 @@ export default function StudySpaceScreen() {
 }
 
 const styles = StyleSheet.create({
+  screenContent: {
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingHorizontal: 0,
+  },
   page: {
     gap: spacing.lg,
   },
   listContent: {
     paddingTop: spacing.lg,
-    paddingBottom: 140,
+    paddingBottom: 100,
     paddingHorizontal: spacing.lg,
     gap: spacing.lg,
   },
