@@ -52,10 +52,17 @@ type ZoomableImageProps = {
   uri: string;
   frameWidth: number;
   frameHeight: number;
-  onZoomStateChange?: (isZoomed: boolean) => void;
+  scrollGesture: ReturnType<typeof Gesture.Native>;
+  onZoomStateChange?: (zoomed: boolean) => void;
 };
 
-function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: ZoomableImageProps) {
+function ZoomableImage({
+  uri,
+  frameWidth,
+  frameHeight,
+  scrollGesture,
+  onZoomStateChange,
+}: ZoomableImageProps) {
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const translateX = useSharedValue(0);
@@ -63,6 +70,7 @@ function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: Zoom
   const savedTranslateX = useSharedValue(0);
   const savedTranslateY = useSharedValue(0);
   const zoomedState = useSharedValue(false);
+  const [panEnabled, setPanEnabled] = useState(false);
 
   const notifyZoomState = (nextZoomed: boolean) => {
     "worklet";
@@ -74,6 +82,7 @@ function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: Zoom
     if (onZoomStateChange) {
       runOnJS(onZoomStateChange)(nextZoomed);
     }
+    runOnJS(setPanEnabled)(nextZoomed);
   };
 
   const resetImage = () => {
@@ -88,6 +97,7 @@ function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: Zoom
   };
 
   const pinchGesture = Gesture.Pinch()
+    .simultaneousWithExternalGesture(scrollGesture)
     .onUpdate((event) => {
       const nextScale = clamp(savedScale.value * event.scale, 1, 4);
       scale.value = nextScale;
@@ -109,6 +119,9 @@ function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: Zoom
     });
 
   const panGesture = Gesture.Pan()
+    .enabled(panEnabled)
+    .maxPointers(1)
+    .simultaneousWithExternalGesture(scrollGesture)
     .onUpdate((event) => {
       if (scale.value <= 1.01) {
         return;
@@ -126,6 +139,7 @@ function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: Zoom
 
   const doubleTapGesture = Gesture.Tap()
     .numberOfTaps(2)
+    .simultaneousWithExternalGesture(scrollGesture)
     .onEnd(() => {
       if (scale.value > 1.01) {
         resetImage();
@@ -179,7 +193,7 @@ export default function ResourceViewerScreen() {
   const imageUris = useMemo(() => parseImageUris(params.uris, params.uri), [params.uri, params.uris]);
   const viewerType = type ?? "image";
   const hintOpacity = useRef(new RNAnimated.Value(1)).current;
-  const [isImageZoomed, setIsImageZoomed] = useState(false);
+  const galleryScrollGesture = useMemo(() => Gesture.Native(), []);
   const audioPlayer = useAudioPlayer(
     viewerType === "audio" && uri ? { uri } : null,
     { updateInterval: 250 },
@@ -193,6 +207,7 @@ export default function ResourceViewerScreen() {
     },
   );
   const [videoState, setVideoState] = useState({ currentTime: 0, duration: 0, playing: false });
+  const [isAnyImageZoomed, setIsAnyImageZoomed] = useState(false);
 
   useEffect(() => {
     if (viewerType !== "image") {
@@ -343,22 +358,26 @@ export default function ResourceViewerScreen() {
             <RNAnimated.View style={[styles.zoomHint, { opacity: hintOpacity }]}>
               <Text style={styles.zoomHintText}>Pinch to zoom</Text>
             </RNAnimated.View>
-            <ScrollView
-              contentContainerStyle={styles.galleryContent}
-              scrollEnabled={!isImageZoomed}
-              showsVerticalScrollIndicator={false}
-            >
-              {imageUris.map((imageUri, index) => (
-                <View key={`${imageUri}-${index}`} style={styles.galleryItem}>
-                  <ZoomableImage
-                    uri={imageUri}
-                    frameWidth={width - spacing.lg * 2}
-                    frameHeight={height * 0.7}
-                    onZoomStateChange={setIsImageZoomed}
-                  />
-                </View>
-              ))}
-            </ScrollView>
+            <GestureDetector gesture={galleryScrollGesture}>
+              <ScrollView
+                contentContainerStyle={styles.galleryContent}
+                nestedScrollEnabled
+                scrollEnabled={!isAnyImageZoomed}
+                showsVerticalScrollIndicator={false}
+              >
+                {imageUris.map((imageUri, index) => (
+                  <View key={`${imageUri}-${index}`} style={[styles.galleryItem, { width, height }]}>
+                    <ZoomableImage
+                      uri={imageUri}
+                      frameWidth={width}
+                      frameHeight={height}
+                      scrollGesture={galleryScrollGesture}
+                      onZoomStateChange={setIsAnyImageZoomed}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            </GestureDetector>
           </View>
         ) : (
           <View style={[styles.emptyState, { width, height }]}>
@@ -516,20 +535,18 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   galleryContent: {
-    paddingTop: 120,
-    paddingBottom: spacing.xl,
-    gap: spacing.lg,
+    paddingVertical: 0,
   },
   galleryItem: {
     width: "100%",
     alignItems: "center",
+    justifyContent: "center",
   },
   zoomFrame: {
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 24,
-    backgroundColor: "#050505",
+    backgroundColor: "#000000",
   },
   zoomHint: {
     position: "absolute",
