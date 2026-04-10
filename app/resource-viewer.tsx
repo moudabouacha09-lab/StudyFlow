@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated,
+  Animated as RNAnimated,
   Image,
   Pressable,
   ScrollView,
@@ -12,6 +12,13 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { VideoView, useVideoPlayer } from "expo-video";
 
@@ -36,6 +43,127 @@ function parseImageUris(rawUris?: string | string[], rawUri?: string | string[])
   return singleUri ? [singleUri] : [];
 }
 
+function clamp(value: number, minimum: number, maximum: number) {
+  "worklet";
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+type ZoomableImageProps = {
+  uri: string;
+  frameWidth: number;
+  frameHeight: number;
+  onZoomStateChange?: (isZoomed: boolean) => void;
+};
+
+function ZoomableImage({ uri, frameWidth, frameHeight, onZoomStateChange }: ZoomableImageProps) {
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const savedTranslateX = useSharedValue(0);
+  const savedTranslateY = useSharedValue(0);
+  const zoomedState = useSharedValue(false);
+
+  const notifyZoomState = (nextZoomed: boolean) => {
+    "worklet";
+    if (zoomedState.value === nextZoomed) {
+      return;
+    }
+
+    zoomedState.value = nextZoomed;
+    if (onZoomStateChange) {
+      runOnJS(onZoomStateChange)(nextZoomed);
+    }
+  };
+
+  const resetImage = () => {
+    "worklet";
+    scale.value = withTiming(1);
+    savedScale.value = 1;
+    translateX.value = withTiming(0);
+    translateY.value = withTiming(0);
+    savedTranslateX.value = 0;
+    savedTranslateY.value = 0;
+    notifyZoomState(false);
+  };
+
+  const pinchGesture = Gesture.Pinch()
+    .onUpdate((event) => {
+      const nextScale = clamp(savedScale.value * event.scale, 1, 4);
+      scale.value = nextScale;
+      notifyZoomState(nextScale > 1.01);
+    })
+    .onEnd(() => {
+      savedScale.value = scale.value;
+      if (scale.value <= 1.01) {
+        resetImage();
+        return;
+      }
+
+      const maxTranslateX = ((frameWidth * scale.value) - frameWidth) / 2;
+      const maxTranslateY = ((frameHeight * scale.value) - frameHeight) / 2;
+      translateX.value = withTiming(clamp(translateX.value, -maxTranslateX, maxTranslateX));
+      translateY.value = withTiming(clamp(translateY.value, -maxTranslateY, maxTranslateY));
+      savedTranslateX.value = clamp(savedTranslateX.value, -maxTranslateX, maxTranslateX);
+      savedTranslateY.value = clamp(savedTranslateY.value, -maxTranslateY, maxTranslateY);
+    });
+
+  const panGesture = Gesture.Pan()
+    .onUpdate((event) => {
+      if (scale.value <= 1.01) {
+        return;
+      }
+
+      const maxTranslateX = ((frameWidth * scale.value) - frameWidth) / 2;
+      const maxTranslateY = ((frameHeight * scale.value) - frameHeight) / 2;
+      translateX.value = clamp(savedTranslateX.value + event.translationX, -maxTranslateX, maxTranslateX);
+      translateY.value = clamp(savedTranslateY.value + event.translationY, -maxTranslateY, maxTranslateY);
+    })
+    .onEnd(() => {
+      savedTranslateX.value = translateX.value;
+      savedTranslateY.value = translateY.value;
+    });
+
+  const doubleTapGesture = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd(() => {
+      if (scale.value > 1.01) {
+        resetImage();
+        return;
+      }
+
+      scale.value = withTiming(2);
+      savedScale.value = 2;
+      translateX.value = withTiming(0);
+      translateY.value = withTiming(0);
+      savedTranslateX.value = 0;
+      savedTranslateY.value = 0;
+      notifyZoomState(true);
+    });
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+    ],
+  }));
+
+  return (
+    <GestureDetector gesture={Gesture.Simultaneous(doubleTapGesture, pinchGesture, panGesture)}>
+      <View style={[styles.zoomFrame, { width: frameWidth, height: frameHeight }]}>
+        <Animated.View style={animatedStyle}>
+          <Image
+            source={{ uri }}
+            style={{ width: frameWidth, height: frameHeight }}
+            resizeMode="contain"
+          />
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
 export default function ResourceViewerScreen() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
@@ -50,7 +178,8 @@ export default function ResourceViewerScreen() {
   const title = Array.isArray(params.title) ? params.title[0] : params.title;
   const imageUris = useMemo(() => parseImageUris(params.uris, params.uri), [params.uri, params.uris]);
   const viewerType = type ?? "image";
-  const hintOpacity = useRef(new Animated.Value(1)).current;
+  const hintOpacity = useRef(new RNAnimated.Value(1)).current;
+  const [isImageZoomed, setIsImageZoomed] = useState(false);
   const audioPlayer = useAudioPlayer(
     viewerType === "audio" && uri ? { uri } : null,
     { updateInterval: 250 },
@@ -72,7 +201,7 @@ export default function ResourceViewerScreen() {
 
     hintOpacity.setValue(1);
     const timeout = setTimeout(() => {
-      Animated.timing(hintOpacity, {
+      RNAnimated.timing(hintOpacity, {
         toValue: 0,
         duration: 500,
         useNativeDriver: true,
@@ -211,30 +340,22 @@ export default function ResourceViewerScreen() {
           </ScrollView>
         ) : imageUris.length > 0 ? (
           <View style={styles.viewer}>
-            <Animated.View style={[styles.zoomHint, { opacity: hintOpacity }]}>
+            <RNAnimated.View style={[styles.zoomHint, { opacity: hintOpacity }]}>
               <Text style={styles.zoomHintText}>Pinch to zoom</Text>
-            </Animated.View>
+            </RNAnimated.View>
             <ScrollView
               contentContainerStyle={styles.galleryContent}
+              scrollEnabled={!isImageZoomed}
               showsVerticalScrollIndicator={false}
             >
               {imageUris.map((imageUri, index) => (
                 <View key={`${imageUri}-${index}`} style={styles.galleryItem}>
-                  <ScrollView
-                    style={styles.zoomFrame}
-                    contentContainerStyle={styles.viewerContent}
-                    maximumZoomScale={4}
-                    minimumZoomScale={1}
-                    centerContent
-                    showsVerticalScrollIndicator={false}
-                    showsHorizontalScrollIndicator={false}
-                  >
-                    <Image
-                      source={{ uri: imageUri }}
-                      style={{ width: width - spacing.lg * 2, height: height * 0.7 }}
-                      resizeMode="contain"
-                    />
-                  </ScrollView>
+                  <ZoomableImage
+                    uri={imageUri}
+                    frameWidth={width - spacing.lg * 2}
+                    frameHeight={height * 0.7}
+                    onZoomStateChange={setIsImageZoomed}
+                  />
                 </View>
               ))}
             </ScrollView>
@@ -404,7 +525,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   zoomFrame: {
-    width: "100%",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 24,
+    backgroundColor: "#050505",
   },
   zoomHint: {
     position: "absolute",
