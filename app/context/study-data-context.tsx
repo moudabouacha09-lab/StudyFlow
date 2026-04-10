@@ -10,12 +10,19 @@ import React, {
   type ReactNode,
 } from "react";
 import type { SetupSubjectDraft } from "@/app/context/setup-context";
+import {
+  GENERAL_RESOURCE_FOLDER,
+  RESOURCE_TYPE_OPTIONS,
+  getNormalizedChapterName,
+  getResourceImageUris,
+  type ResourceType,
+} from "@/lib/study-resources";
 
 const STORAGE_KEY = "studyflow-offline-store-v1";
 const WEEKLY_LOG_TARGET = 21;
 
 export type LessonProgressStatus = "started" | "reviewed" | "finished";
-export type ResourceType = "pdf" | "image" | "document" | "link" | "other";
+export type { ResourceType } from "@/lib/study-resources";
 
 export type LocalLesson = {
   id: string;
@@ -36,6 +43,11 @@ export type LocalResource = {
   title: string;
   fileUrl: string;
   fileType: ResourceType;
+  chapterId: string | null;
+  chapterName: string;
+  images: string[];
+  fileSize: number | null;
+  mimeType: string | null;
   notes: string;
   createdAt: string;
 };
@@ -189,6 +201,24 @@ type SubjectDraftInput = {
   }>;
 };
 
+type ChapterInput = {
+  id?: string;
+  name: string;
+  lessons: Array<string | { id?: string; name: string }>;
+};
+
+type ResourceInput = {
+  title: string;
+  fileUrl: string;
+  fileType: ResourceType;
+  notes?: string;
+  chapterId?: string | null;
+  chapterName?: string;
+  images?: string[];
+  fileSize?: number | null;
+  mimeType?: string | null;
+};
+
 type StudyDataContextType = {
   isReady: boolean;
   subjectsOverview: SubjectOverview[];
@@ -206,13 +236,15 @@ type StudyDataContextType = {
   ) => Promise<void>;
   replaceSubjectStructure: (
     subjectId: string,
-    chapters: Array<{ name: string; lessons: string[] }>,
+    chapters: ChapterInput[],
   ) => Promise<void>;
   toggleLessonCompletion: (subjectId: string, lessonId: string) => Promise<void>;
   resetSubjectProgress: (subjectId: string) => Promise<void>;
-  addResource: (
+  addResource: (subjectId: string, resource: ResourceInput) => Promise<void>;
+  updateResourceChapter: (
     subjectId: string,
-    resource: { title: string; fileUrl: string; fileType: ResourceType; notes?: string },
+    resourceId: string,
+    chapter: { id?: string | null; name: string },
   ) => Promise<void>;
   deleteResource: (subjectId: string, resourceId: string) => Promise<void>;
   previewStudyLog: (input: {
@@ -344,15 +376,39 @@ function sanitizeResource(rawResource: unknown): LocalResource | null {
   }
 
   const rawType = asString(resource.fileType, "other");
-  const fileType: ResourceType = ["pdf", "image", "document", "link", "other"].includes(rawType)
+  const fileType: ResourceType = RESOURCE_TYPE_OPTIONS.includes(rawType as ResourceType)
     ? (rawType as ResourceType)
     : "other";
+  const rawImages = asArray(resource.images)
+    .map((value) => asString(value).trim())
+    .filter(Boolean);
+  const images = Array.from(
+    new Set(
+      getResourceImageUris({
+        fileType,
+        fileUrl,
+        images: rawImages,
+      }),
+    ),
+  );
+  const chapterId = asString(resource.chapterId).trim() || null;
+  const mimeType = asString(resource.mimeType).trim() || null;
+  const rawFileSize = resource.fileSize;
+  const fileSize =
+    typeof rawFileSize === "number" && Number.isFinite(rawFileSize) && rawFileSize >= 0
+      ? rawFileSize
+      : null;
 
   return {
     id: asString(resource.id, createId("resource")),
     title,
     fileUrl,
     fileType,
+    chapterId,
+    chapterName: getNormalizedChapterName(asString(resource.chapterName)),
+    images,
+    fileSize,
+    mimeType,
     notes: asString(resource.notes),
     createdAt: asString(resource.createdAt, new Date().toISOString()),
   };
@@ -369,14 +425,34 @@ function sanitizeSubject(rawSubject: unknown): LocalSubject | null {
     return null;
   }
 
+  const chapters = asArray(subject.chapters).map(sanitizeChapter).filter(Boolean) as LocalChapter[];
+  const chapterNameById = new Map(chapters.map((chapter) => [chapter.id, chapter.name]));
+  const resources = asArray(subject.resources)
+    .map(sanitizeResource)
+    .filter(Boolean)
+    .map((resource) => {
+      if (!resource) {
+        return null;
+      }
+
+      const matchingChapterName = resource.chapterId ? chapterNameById.get(resource.chapterId) : null;
+      return matchingChapterName
+        ? {
+            ...resource,
+            chapterName: matchingChapterName,
+          }
+        : resource;
+    })
+    .filter(Boolean) as LocalResource[];
+
   return {
     id: asString(subject.id, createId("subject")),
     name,
     coefficient: Math.max(1, asNumber(subject.coefficient, 1)),
     notes: asString(subject.notes),
     examDate: asString(subject.examDate),
-    chapters: asArray(subject.chapters).map(sanitizeChapter).filter(Boolean) as LocalChapter[],
-    resources: asArray(subject.resources).map(sanitizeResource).filter(Boolean) as LocalResource[],
+    chapters,
+    resources,
     createdAt: asString(subject.createdAt, new Date().toISOString()),
     updatedAt: asString(subject.updatedAt, new Date().toISOString()),
   };
@@ -591,13 +667,14 @@ function parseCurriculumText(value: string) {
   };
 }
 
-function createChapters(
-  chapters: Array<{ name: string; lessons: string[] }>,
-  existingChapters: LocalChapter[] = [],
-): LocalChapter[] {
+function createChapters(chapters: ChapterInput[], existingChapters: LocalChapter[] = []): LocalChapter[] {
   const exactLessonMap = new Map<string, LocalLesson>();
   const fallbackLessonMap = new Map<string, LocalLesson>();
   const chapterMap = new Map(existingChapters.map((chapter) => [normalizeText(chapter.name), chapter]));
+  const chapterIdMap = new Map(existingChapters.map((chapter) => [chapter.id, chapter]));
+  const lessonIdMap = new Map(
+    existingChapters.flatMap((chapter) => chapter.lessons.map((lesson) => [lesson.id, lesson] as const)),
+  );
 
   existingChapters.forEach((chapter) => {
     chapter.lessons.forEach((lesson) => {
@@ -613,18 +690,29 @@ function createChapters(
   return chapters
     .map((chapter) => {
       const chapterName = chapter.name.trim() || "Untitled Chapter";
-      const existingChapter = chapterMap.get(normalizeText(chapterName));
+      const existingChapter =
+        (chapter.id ? chapterIdMap.get(chapter.id) : undefined) ??
+        chapterMap.get(normalizeText(chapterName));
 
       return {
-        id: existingChapter?.id ?? createId("chapter"),
+        id: existingChapter?.id ?? chapter.id?.trim() ?? createId("chapter"),
         name: chapterName,
         lessons: chapter.lessons
-          .map((lessonName) => lessonName.trim())
+          .map((lesson) =>
+            typeof lesson === "string" ? { id: undefined, name: lesson } : lesson,
+          )
+          .map((lesson) => ({
+            id: lesson.id?.trim(),
+            name: lesson.name.trim(),
+          }))
+          .filter((lesson) => lesson.name)
           .filter(Boolean)
-          .map((lessonName) => {
+          .map((lesson) => {
+            const lessonName = lesson.name;
+            const idMatch = lesson.id ? lessonIdMap.get(lesson.id) : undefined;
             const exactMatch = exactLessonMap.get(normalizeText(`${chapterName}::${lessonName}`));
             const fallbackMatch = fallbackLessonMap.get(normalizeText(lessonName));
-            const existingLesson = exactMatch ?? fallbackMatch;
+            const existingLesson = idMatch ?? exactMatch ?? fallbackMatch;
 
             return existingLesson
               ? {
@@ -632,7 +720,7 @@ function createChapters(
                   name: lessonName,
                 }
               : {
-                  id: createId("lesson"),
+                  id: lesson.id ?? createId("lesson"),
                   name: lessonName,
                   completionPercentage: 0,
                   isCompleted: false,
@@ -1172,16 +1260,49 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
   );
 
   const replaceSubjectStructure = useCallback(
-    async (subjectId: string, chapters: Array<{ name: string; lessons: string[] }>) => {
+    async (subjectId: string, chapters: ChapterInput[]) => {
       await updateStore((currentStore) => ({
         ...currentStore,
         subjects: currentStore.subjects.map((subject) =>
           subject.id === subjectId
-            ? {
-                ...subject,
-                chapters: createChapters(chapters, subject.chapters),
-                updatedAt: new Date().toISOString(),
-              }
+            ? (() => {
+                const nextChapters = createChapters(chapters, subject.chapters);
+                const chapterNameById = new Map(nextChapters.map((chapter) => [chapter.id, chapter.name]));
+                const validChapterNames = new Set(
+                  nextChapters.map((chapter) => normalizeText(chapter.name)),
+                );
+
+                return {
+                  ...subject,
+                  chapters: nextChapters,
+                  resources: subject.resources.map((resource) => {
+                    const matchingChapterName = resource.chapterId
+                      ? chapterNameById.get(resource.chapterId)
+                      : null;
+
+                    if (matchingChapterName) {
+                      return {
+                        ...resource,
+                        chapterName: matchingChapterName,
+                      };
+                    }
+
+                    if (
+                      resource.chapterName === GENERAL_RESOURCE_FOLDER ||
+                      validChapterNames.has(normalizeText(resource.chapterName))
+                    ) {
+                      return resource;
+                    }
+
+                    return {
+                      ...resource,
+                      chapterId: null,
+                      chapterName: GENERAL_RESOURCE_FOLDER,
+                    };
+                  }),
+                  updatedAt: new Date().toISOString(),
+                };
+              })()
             : subject,
         ),
       }));
@@ -1243,9 +1364,63 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
   }, [updateStore]);
 
   const addResource = useCallback(
+    async (subjectId: string, resource: ResourceInput) => {
+      await updateStore((currentStore) => ({
+        ...currentStore,
+        subjects: currentStore.subjects.map((subject) =>
+          subject.id === subjectId
+            ? (() => {
+                const matchingChapter = subject.chapters.find((chapter) =>
+                  resource.chapterId
+                    ? chapter.id === resource.chapterId
+                    : normalizeText(chapter.name) === normalizeText(resource.chapterName ?? ""),
+                );
+                const images = Array.from(
+                  new Set(
+                    getResourceImageUris({
+                      fileType: resource.fileType,
+                      fileUrl: resource.fileUrl.trim(),
+                      images: resource.images ?? [],
+                    }),
+                  ),
+                );
+
+                return {
+                  ...subject,
+                  resources: [
+                    {
+                      id: createId("resource"),
+                      title: resource.title.trim(),
+                      fileUrl: resource.fileUrl.trim(),
+                      fileType: resource.fileType,
+                      chapterId: matchingChapter?.id ?? null,
+                      chapterName: matchingChapter?.name ?? getNormalizedChapterName(resource.chapterName),
+                      images,
+                      fileSize:
+                        typeof resource.fileSize === "number" && Number.isFinite(resource.fileSize) && resource.fileSize >= 0
+                          ? resource.fileSize
+                          : null,
+                      mimeType: resource.mimeType?.trim() || null,
+                      notes: resource.notes ?? "",
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...subject.resources,
+                  ],
+                  updatedAt: new Date().toISOString(),
+                };
+              })()
+            : subject,
+        ),
+      }));
+    },
+    [updateStore],
+  );
+
+  const updateResourceChapter = useCallback(
     async (
       subjectId: string,
-      resource: { title: string; fileUrl: string; fileType: ResourceType; notes?: string },
+      resourceId: string,
+      chapter: { id?: string | null; name: string },
     ) => {
       await updateStore((currentStore) => ({
         ...currentStore,
@@ -1253,17 +1428,15 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
           subject.id === subjectId
             ? {
                 ...subject,
-                resources: [
-                  {
-                    id: createId("resource"),
-                    title: resource.title.trim(),
-                    fileUrl: resource.fileUrl.trim(),
-                    fileType: resource.fileType,
-                    notes: resource.notes ?? "",
-                    createdAt: new Date().toISOString(),
-                  },
-                  ...subject.resources,
-                ],
+                resources: subject.resources.map((resource) =>
+                  resource.id === resourceId
+                    ? {
+                        ...resource,
+                        chapterId: chapter.id ?? null,
+                        chapterName: getNormalizedChapterName(chapter.name),
+                      }
+                    : resource,
+                ),
                 updatedAt: new Date().toISOString(),
               }
             : subject,
@@ -1404,6 +1577,7 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
         toggleLessonCompletion,
         resetSubjectProgress,
         addResource,
+        updateResourceChapter,
         deleteResource,
         previewStudyLog,
         saveStudyLog,

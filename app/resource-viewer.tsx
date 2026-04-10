@@ -1,17 +1,115 @@
-import React from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { premiumColors, spacing } from "@/constants/premium-ui";
+import { formatMediaTime } from "@/lib/study-resources";
+
+function parseImageUris(rawUris?: string | string[], rawUri?: string | string[]) {
+  const serializedUris = Array.isArray(rawUris) ? rawUris[0] : rawUris;
+  const singleUri = Array.isArray(rawUri) ? rawUri[0] : rawUri;
+
+  if (serializedUris) {
+    try {
+      const parsed = JSON.parse(serializedUris) as string[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    } catch {
+      return [serializedUris];
+    }
+  }
+
+  return singleUri ? [singleUri] : [];
+}
 
 export default function ResourceViewerScreen() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const params = useLocalSearchParams<{ uri?: string | string[]; title?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    uri?: string | string[];
+    uris?: string | string[];
+    title?: string | string[];
+    type?: string | string[];
+  }>();
   const uri = Array.isArray(params.uri) ? params.uri[0] : params.uri;
+  const type = Array.isArray(params.type) ? params.type[0] : params.type;
   const title = Array.isArray(params.title) ? params.title[0] : params.title;
+  const imageUris = useMemo(() => parseImageUris(params.uris, params.uri), [params.uri, params.uris]);
+  const viewerType = type ?? "image";
+  const hintOpacity = useRef(new Animated.Value(1)).current;
+  const audioPlayer = useAudioPlayer(
+    viewerType === "audio" && uri ? { uri } : null,
+    { updateInterval: 250 },
+  );
+  const audioStatus = useAudioPlayerStatus(audioPlayer);
+  const videoPlayer = useVideoPlayer(
+    viewerType === "video" && uri ? { uri } : null,
+    (player) => {
+      player.timeUpdateEventInterval = 0.25;
+      player.play();
+    },
+  );
+  const [videoState, setVideoState] = useState({ currentTime: 0, duration: 0, playing: false });
+
+  useEffect(() => {
+    if (viewerType !== "image") {
+      return;
+    }
+
+    hintOpacity.setValue(1);
+    const timeout = setTimeout(() => {
+      Animated.timing(hintOpacity, {
+        toValue: 0,
+        duration: 500,
+        useNativeDriver: true,
+      }).start();
+    }, 2000);
+
+    return () => clearTimeout(timeout);
+  }, [hintOpacity, viewerType]);
+
+  useEffect(() => {
+    if (viewerType !== "video") {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setVideoState({
+        currentTime: videoPlayer.currentTime,
+        duration: videoPlayer.duration,
+        playing: videoPlayer.playing,
+      });
+    }, 250);
+
+    return () => clearInterval(interval);
+  }, [videoPlayer, viewerType]);
+
+  const toggleAudioPlayback = async () => {
+    if (audioStatus.didJustFinish) {
+      await audioPlayer.seekTo(0);
+    }
+
+    if (audioStatus.playing) {
+      audioPlayer.pause();
+      return;
+    }
+
+    audioPlayer.play();
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -24,24 +122,129 @@ export default function ResourceViewerScreen() {
           {title ? <Text numberOfLines={1} style={styles.title}>{title}</Text> : null}
         </View>
 
-        <ScrollView
-          style={styles.viewer}
-          contentContainerStyle={styles.viewerContent}
-          maximumZoomScale={4}
-          minimumZoomScale={1}
-          centerContent
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}
-        >
-          {uri ? (
-            <Image source={{ uri }} style={{ width, height }} resizeMode="contain" />
-          ) : (
-            <View style={[styles.emptyState, { width, height }]}>
-              <MaterialCommunityIcons name="image-off-outline" size={40} color="#FFFFFF" />
-              <Text style={styles.emptyText}>This image could not be loaded.</Text>
+        {viewerType === "audio" && uri ? (
+          <View style={styles.mediaPage}>
+            <View style={styles.audioCard}>
+              <MaterialCommunityIcons name="music-circle-outline" size={64} color="#FFFFFF" />
+              <Text style={styles.mediaTitle}>{title ?? "Audio"}</Text>
+              <Text style={styles.mediaCaption}>
+                {formatMediaTime(audioStatus.currentTime)} / {formatMediaTime(audioStatus.duration)}
+              </Text>
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${
+                        audioStatus.duration > 0
+                          ? Math.min(100, (audioStatus.currentTime / audioStatus.duration) * 100)
+                          : 0
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+              <Pressable onPress={() => void toggleAudioPlayback()} style={styles.playButton}>
+                <MaterialCommunityIcons
+                  name={audioStatus.playing ? "pause" : "play"}
+                  size={28}
+                  color={premiumColors.text}
+                />
+                <Text style={styles.playButtonText}>{audioStatus.playing ? "Pause" : "Play"}</Text>
+              </Pressable>
+              <View style={styles.speedRow}>
+                {[0.75, 1, 1.25, 1.5].map((speed) => (
+                  <Pressable
+                    key={speed}
+                    onPress={() => {
+                      audioPlayer.playbackRate = speed;
+                    }}
+                    style={[
+                      styles.speedChip,
+                      Math.abs(audioStatus.playbackRate - speed) < 0.01 && styles.speedChipActive,
+                    ]}
+                  >
+                    <Text style={styles.speedChipText}>{speed}x</Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
-          )}
-        </ScrollView>
+          </View>
+        ) : viewerType === "video" && uri ? (
+          <ScrollView
+            style={styles.viewer}
+            contentContainerStyle={styles.videoContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.videoCard}>
+              <VideoView
+                player={videoPlayer}
+                style={[styles.videoView, { width: Math.min(width - spacing.lg * 2, 720) }]}
+                nativeControls
+                allowsFullscreen
+                fullscreenOptions={{ enable: true, orientation: "landscape", autoExitOnRotate: true }}
+              />
+              <View style={styles.videoMetaRow}>
+                <Pressable
+                  onPress={() => {
+                    if (videoState.playing) {
+                      videoPlayer.pause();
+                      return;
+                    }
+
+                    videoPlayer.play();
+                  }}
+                  style={styles.playButton}
+                >
+                  <MaterialCommunityIcons
+                    name={videoState.playing ? "pause" : "play"}
+                    size={28}
+                    color={premiumColors.text}
+                  />
+                  <Text style={styles.playButtonText}>{videoState.playing ? "Pause" : "Play"}</Text>
+                </Pressable>
+                <Text style={styles.mediaCaption}>
+                  {formatMediaTime(videoState.currentTime)} / {formatMediaTime(videoState.duration)}
+                </Text>
+              </View>
+            </View>
+          </ScrollView>
+        ) : imageUris.length > 0 ? (
+          <View style={styles.viewer}>
+            <Animated.View style={[styles.zoomHint, { opacity: hintOpacity }]}>
+              <Text style={styles.zoomHintText}>Pinch to zoom</Text>
+            </Animated.View>
+            <ScrollView
+              contentContainerStyle={styles.galleryContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {imageUris.map((imageUri, index) => (
+                <View key={`${imageUri}-${index}`} style={styles.galleryItem}>
+                  <ScrollView
+                    style={styles.zoomFrame}
+                    contentContainerStyle={styles.viewerContent}
+                    maximumZoomScale={4}
+                    minimumZoomScale={1}
+                    centerContent
+                    showsVerticalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={false}
+                  >
+                    <Image
+                      source={{ uri: imageUri }}
+                      style={{ width: width - spacing.lg * 2, height: height * 0.7 }}
+                      resizeMode="contain"
+                    />
+                  </ScrollView>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={[styles.emptyState, { width, height }]}>
+            <MaterialCommunityIcons name="image-off-outline" size={40} color="#FFFFFF" />
+            <Text style={styles.emptyText}>This resource could not be loaded.</Text>
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -82,6 +285,84 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
+  mediaPage: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+  },
+  audioCard: {
+    width: "100%",
+    maxWidth: 480,
+    borderRadius: 28,
+    backgroundColor: "#121212",
+    borderWidth: 1,
+    borderColor: "#2A2A2A",
+    padding: spacing.lg,
+    gap: spacing.md,
+    alignItems: "center",
+  },
+  mediaTitle: {
+    color: "#FFFFFF",
+    fontSize: 20,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  mediaCaption: {
+    color: premiumColors.surface,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  progressTrack: {
+    width: "100%",
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: "#303030",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 999,
+    backgroundColor: premiumColors.green,
+  },
+  playButton: {
+    minWidth: 140,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    borderRadius: 999,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  playButtonText: {
+    color: premiumColors.text,
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  speedRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: spacing.sm,
+  },
+  speedChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#3A3A3A",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  speedChipActive: {
+    backgroundColor: premiumColors.indigo,
+    borderColor: premiumColors.indigo,
+  },
+  speedChipText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
   viewer: {
     flex: 1,
     backgroundColor: "#000000",
@@ -91,7 +372,57 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  videoContent: {
+    paddingTop: 120,
+    paddingBottom: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    alignItems: "center",
+  },
+  videoCard: {
+    width: "100%",
+    gap: spacing.md,
+    alignItems: "center",
+  },
+  videoView: {
+    aspectRatio: 16 / 9,
+    borderRadius: 24,
+    overflow: "hidden",
+  },
+  videoMetaRow: {
+    width: "100%",
+    maxWidth: 720,
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  galleryContent: {
+    paddingTop: 120,
+    paddingBottom: spacing.xl,
+    gap: spacing.lg,
+  },
+  galleryItem: {
+    width: "100%",
+    alignItems: "center",
+  },
+  zoomFrame: {
+    width: "100%",
+  },
+  zoomHint: {
+    position: "absolute",
+    top: 88,
+    alignSelf: "center",
+    zIndex: 3,
+    borderRadius: 999,
+    backgroundColor: "rgba(18,18,18,0.75)",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  zoomHintText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
   emptyState: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.sm,
