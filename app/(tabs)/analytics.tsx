@@ -39,11 +39,19 @@ export default function AnalyticsScreen() {
   const projectionStatusColor =
     projectionStatus === "behind"
       ? premiumColors.danger
+      : projectionStatus === "not_enough_data"
+        ? premiumColors.indigo
       : projectionStatus === "at_risk"
         ? premiumColors.warning
         : premiumColors.success;
   const projectionWidth =
-    projectionStatus === "behind" ? "34%" : projectionStatus === "at_risk" ? "58%" : "84%";
+    projectionStatus === "behind"
+      ? "34%"
+      : projectionStatus === "at_risk"
+        ? "58%"
+        : projectionStatus === "not_enough_data"
+          ? "18%"
+          : "84%";
   const showRecommendedPace = projectionStatus !== "on_track";
 
   return (
@@ -66,7 +74,7 @@ export default function AnalyticsScreen() {
           </View>
 
           <View style={[styles.statRow, stackCards && styles.stackColumn]}>
-            <StatTile label="Weekly logs" value={`${analytics.lessonsPerWeek}/${analytics.weeklyLogTarget}`} />
+            <StatTile label="Weekly logs" value={`${analytics.weeklyLogsCompleted}/${analytics.weeklyLogTarget}`} />
             <StatTile label="Current streak" value={`${analytics.currentStreak}d`} />
           </View>
         </AppCard>

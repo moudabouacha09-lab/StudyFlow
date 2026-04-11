@@ -18,11 +18,19 @@ export default function CoachScreen() {
   const projectionStatusColor =
     projectionStatus === "behind"
       ? premiumColors.danger
+      : projectionStatus === "not_enough_data"
+        ? premiumColors.indigo
       : projectionStatus === "at_risk"
         ? premiumColors.warning
         : premiumColors.success;
   const projectionWidth =
-    projectionStatus === "behind" ? "34%" : projectionStatus === "at_risk" ? "58%" : "84%";
+    projectionStatus === "behind"
+      ? "34%"
+      : projectionStatus === "at_risk"
+        ? "58%"
+        : projectionStatus === "not_enough_data"
+          ? "18%"
+          : "84%";
   const showRecommendedPace = projectionStatus !== "on_track";
 
   if (!isReady) {

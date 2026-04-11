@@ -63,7 +63,7 @@ export default function HomeScreen() {
           <View style={[styles.statRow, stackCards && styles.stackColumn]}>
             <StatTile
               label="Weekly logs"
-              value={`${analytics.lessonsPerWeek}/${analytics.weeklyLogTarget}`}
+              value={`${analytics.weeklyLogsCompleted}/${analytics.weeklyLogTarget}`}
               helper={`${analytics.weeklyLogsRemaining} left this week`}
             />
             <StatTile

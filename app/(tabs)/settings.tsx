@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 
@@ -11,9 +11,10 @@ import { premiumColors, spacing, typography } from "@/constants/premium-ui";
 export default function SettingsScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { isReady, subjectsOverview, analytics, resetSubjectProgress } = useStudyData();
+  const { isReady, subjectsOverview, analytics, resetSubjectProgress, resetStudyLogs } = useStudyData();
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [resettingSubjectId, setResettingSubjectId] = useState<string | null>(null);
+  const [isResettingLogs, setIsResettingLogs] = useState(false);
   const stackCards = width < 390;
 
   const handleReset = async (subjectId: string) => {
@@ -31,6 +32,41 @@ export default function SettingsScreen() {
     } finally {
       setResettingSubjectId(null);
     }
+  };
+
+  const handleResetLogs = () => {
+    Alert.alert(
+      "Reset study logs",
+      "This will reset your study session count to 0. Your lessons progress and resources will NOT be affected. Are you sure?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Reset",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                setIsResettingLogs(true);
+                setSettingsMessage(null);
+                await resetStudyLogs();
+                setSettingsMessage("Study session count reset to 0. Lessons progress and resources were kept.");
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              } catch (resetError) {
+                setSettingsMessage(
+                  resetError instanceof Error ? resetError.message : "Could not reset study logs.",
+                );
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+              } finally {
+                setIsResettingLogs(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   if (!isReady) {
@@ -62,13 +98,21 @@ export default function SettingsScreen() {
             <StatTile label="Logs remaining" value={analytics.weeklyLogsRemaining} />
           </View>
 
-          <AppButton
-            label="Add Another Subject"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/setup/step1-subjects");
-            }}
-          />
+          <View style={styles.settingsActions}>
+            <AppButton
+              label="Add Another Subject"
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push("/setup/step1-subjects");
+              }}
+            />
+            <AppButton
+              label={isResettingLogs ? "Resetting..." : "Reset study logs"}
+              variant="danger"
+              disabled={isResettingLogs}
+              onPress={handleResetLogs}
+            />
+          </View>
         </AppCard>
 
         {settingsMessage ? <Text style={styles.message}>{settingsMessage}</Text> : null}
@@ -135,6 +179,9 @@ const styles = StyleSheet.create({
     color: premiumColors.indigo,
     fontSize: 13,
     fontWeight: "700",
+  },
+  settingsActions: {
+    gap: spacing.sm,
   },
   sectionBlock: {
     gap: spacing.md,

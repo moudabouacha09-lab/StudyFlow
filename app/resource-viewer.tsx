@@ -19,7 +19,12 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  useAudioPlayerStatus,
+  type AudioPlayer,
+} from "expo-audio";
 import { VideoView, useVideoPlayer } from "expo-video";
 
 import { premiumColors, spacing } from "@/constants/premium-ui";
@@ -46,6 +51,25 @@ function parseImageUris(rawUris?: string | string[], rawUri?: string | string[])
 function clamp(value: number, minimum: number, maximum: number) {
   "worklet";
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+let sharedAudioPlayer: AudioPlayer | null = null;
+let sharedAudioSource: string | null = null;
+
+function getSharedAudioPlayer(source?: string | null) {
+  if (!sharedAudioPlayer) {
+    sharedAudioPlayer = createAudioPlayer(null, {
+      updateInterval: 250,
+      keepAudioSessionActive: true,
+    });
+  }
+
+  if (source && sharedAudioSource !== source) {
+    sharedAudioPlayer.replace({ uri: source });
+    sharedAudioSource = source;
+  }
+
+  return sharedAudioPlayer;
 }
 
 type ZoomableImageProps = {
@@ -194,9 +218,9 @@ export default function ResourceViewerScreen() {
   const viewerType = type ?? "image";
   const hintOpacity = useRef(new RNAnimated.Value(1)).current;
   const galleryScrollGesture = useMemo(() => Gesture.Native(), []);
-  const audioPlayer = useAudioPlayer(
-    viewerType === "audio" && uri ? { uri } : null,
-    { updateInterval: 250 },
+  const audioPlayer = useMemo(
+    () => getSharedAudioPlayer(viewerType === "audio" ? uri : null),
+    [uri, viewerType],
   );
   const audioStatus = useAudioPlayerStatus(audioPlayer);
   const videoPlayer = useVideoPlayer(
@@ -227,6 +251,29 @@ export default function ResourceViewerScreen() {
   }, [hintOpacity, viewerType]);
 
   useEffect(() => {
+    if (viewerType !== "audio" || !uri) {
+      return;
+    }
+
+    void (async () => {
+      try {
+        await setAudioModeAsync({
+          shouldPlayInBackground: true,
+          interruptionMode: "duckOthers",
+          shouldRouteThroughEarpiece: false,
+          playsInSilentMode: true,
+          allowsRecording: false,
+        });
+        audioPlayer.setActiveForLockScreen(true, {
+          title: title ?? "Audio",
+        });
+      } catch (error) {
+        console.log("Audio mode error:", error);
+      }
+    })();
+  }, [audioPlayer, title, uri, viewerType]);
+
+  useEffect(() => {
     if (viewerType !== "video") {
       return;
     }
@@ -253,6 +300,19 @@ export default function ResourceViewerScreen() {
     }
 
     audioPlayer.play();
+  };
+
+  const changePlaybackSpeed = async (rate: number) => {
+    try {
+      if (!uri || !audioStatus.isLoaded) {
+        return;
+      }
+
+      audioPlayer.shouldCorrectPitch = true;
+      audioPlayer.setPlaybackRate(rate, "high");
+    } catch (error) {
+      console.log("Speed error:", error);
+    }
   };
 
   return (
@@ -300,9 +360,7 @@ export default function ResourceViewerScreen() {
                 {[0.75, 1, 1.25, 1.5].map((speed) => (
                   <Pressable
                     key={speed}
-                    onPress={() => {
-                      audioPlayer.playbackRate = speed;
-                    }}
+                    onPress={() => void changePlaybackSpeed(speed)}
                     style={[
                       styles.speedChip,
                       Math.abs(audioStatus.playbackRate - speed) < 0.01 && styles.speedChipActive,
