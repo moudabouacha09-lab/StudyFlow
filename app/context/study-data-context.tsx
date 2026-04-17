@@ -88,6 +88,11 @@ export type LocalWeeklyReport = {
   studyDays: number;
 };
 
+export type LocalDailyProgressSnapshot = {
+  date: string;
+  progressPoints: number;
+};
+
 type StudySettings = {
   weeklyLogTarget: number;
   currentWeekStartDate: string;
@@ -98,6 +103,7 @@ type StudyStore = {
   subjects: LocalSubject[];
   logs: LocalStudyLog[];
   weeklyReports: LocalWeeklyReport[];
+  dailyProgressSnapshots: LocalDailyProgressSnapshot[];
   settings: StudySettings;
 };
 
@@ -271,6 +277,7 @@ const defaultStore: StudyStore = {
   subjects: [],
   logs: [],
   weeklyReports: [],
+  dailyProgressSnapshots: [],
   settings: {
     weeklyLogTarget: WEEKLY_LOG_TARGET,
     currentWeekStartDate: startOfCurrentWeek().toISOString(),
@@ -304,6 +311,14 @@ function parseStoredDate(value: string | null | undefined): Date | null {
 
 function safeDateIso(value: Date | null) {
   return value ? value.toISOString() : null;
+}
+
+function toDateKey(value: Date | string) {
+  const date = typeof value === "string" ? new Date(value) : new Date(value);
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function asString(value: unknown, fallback = ""): string {
@@ -517,6 +532,61 @@ function sanitizeWeeklyReport(rawReport: unknown): LocalWeeklyReport | null {
   };
 }
 
+function sanitizeDailyProgressSnapshot(rawSnapshot: unknown): LocalDailyProgressSnapshot | null {
+  const snapshot = asObject(rawSnapshot);
+  if (!snapshot) {
+    return null;
+  }
+
+  const date = asString(snapshot.date).trim();
+  if (!date || parseStoredDate(date) == null) {
+    return null;
+  }
+
+  return {
+    date: toDateKey(date),
+    progressPoints: Math.max(0, asNumber(snapshot.progressPoints, 0)),
+  };
+}
+
+function mergeDailyProgressSnapshots(
+  snapshots: LocalDailyProgressSnapshot[],
+  date: string,
+  progressPoints: number,
+) {
+  const normalizedPoints = Math.max(0, progressPoints);
+  if (normalizedPoints <= 0) {
+    return snapshots;
+  }
+
+  const dateKey = toDateKey(date);
+  const existingIndex = snapshots.findIndex((snapshot) => snapshot.date === dateKey);
+
+  if (existingIndex < 0) {
+    return [...snapshots, { date: dateKey, progressPoints: normalizedPoints }].sort((left, right) =>
+      left.date.localeCompare(right.date),
+    );
+  }
+
+  return snapshots
+    .map((snapshot, index) =>
+      index === existingIndex
+        ? {
+            ...snapshot,
+            progressPoints: snapshot.progressPoints + normalizedPoints,
+          }
+        : snapshot,
+    )
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function buildDailyProgressSnapshotsFromLogs(logs: LocalStudyLog[]) {
+  return logs.reduce<LocalDailyProgressSnapshot[]>(
+    (snapshots, log) => mergeDailyProgressSnapshots(snapshots, log.createdAt, log.progressUpdate),
+    [],
+  );
+}
+
 function sanitizeStore(rawStore: unknown): StudyStore {
   const store = asObject(rawStore);
   if (!store) {
@@ -531,6 +601,16 @@ function sanitizeStore(rawStore: unknown): StudyStore {
     weeklyReports: asArray(store.weeklyReports)
       .map(sanitizeWeeklyReport)
       .filter(Boolean) as LocalWeeklyReport[],
+    dailyProgressSnapshots: (() => {
+      const sanitizedLogs = asArray(store.logs).map(sanitizeLog).filter(Boolean) as LocalStudyLog[];
+      const sanitizedSnapshots = asArray(store.dailyProgressSnapshots)
+        .map(sanitizeDailyProgressSnapshot)
+        .filter(Boolean) as LocalDailyProgressSnapshot[];
+
+      return sanitizedSnapshots.length > 0
+        ? sanitizedSnapshots.sort((left, right) => left.date.localeCompare(right.date))
+        : buildDailyProgressSnapshotsFromLogs(sanitizedLogs);
+    })(),
     settings: normalizeStudySettings({
       weeklyLogTarget: Math.max(
         1,
@@ -829,56 +909,58 @@ function getSubjectOverview(subject: LocalSubject, logs: LocalStudyLog[]): Subje
   };
 }
 
-function getLessonCompletionDates(subjects: LocalSubject[]) {
-  return subjects
-    .flatMap((subject) =>
-      subject.chapters.flatMap((chapter) =>
-        chapter.lessons
-          .map((lesson) => lesson.completedAt)
-          .filter(Boolean)
-          .map((completedAt) => parseStoredDate(completedAt)),
-      ),
-    )
-    .filter((value): value is Date => value != null)
-    .sort((left, right) => right.getTime() - left.getTime());
+function getProgressPointsInWindow(
+  snapshots: LocalDailyProgressSnapshot[],
+  startDate: Date,
+  endDate: Date,
+) {
+  const startTime = startDate.getTime();
+  const endTime = endDate.getTime();
+
+  return snapshots.reduce((sum, snapshot) => {
+    const snapshotDate = parseStoredDate(snapshot.date);
+    if (!snapshotDate) {
+      return sum;
+    }
+
+    const snapshotTime = snapshotDate.getTime();
+    return snapshotTime >= startTime && snapshotTime <= endTime
+      ? sum + snapshot.progressPoints
+      : sum;
+  }, 0);
 }
 
-function getLessonCompletionPace(subjects: LocalSubject[]) {
-  const currentWeekStart = startOfCurrentWeek();
-  const completionDates = getLessonCompletionDates(subjects);
-  const lessonsCompletedThisWeek = completionDates.filter(
-    (completedAt) => completedAt.getTime() >= currentWeekStart.getTime(),
-  ).length;
+function getProgressPace(snapshots: LocalDailyProgressSnapshot[]) {
+  const today = startOfToday();
+  const last7DaysStart = new Date(today);
+  last7DaysStart.setDate(last7DaysStart.getDate() - 6);
+  const last14DaysStart = new Date(today);
+  last14DaysStart.setDate(last14DaysStart.getDate() - 13);
 
-  const previousWeekCounts = Array.from(
-    completionDates
-      .filter((completedAt) => completedAt.getTime() < currentWeekStart.getTime())
-      .reduce((counts, completedAt) => {
-        const weekKey = startOfWeek(completedAt).toISOString();
-        counts.set(weekKey, (counts.get(weekKey) ?? 0) + 1);
-        return counts;
-      }, new Map<string, number>())
-      .values(),
-  );
-
-  const averagePreviousWeeks =
-    previousWeekCounts.length > 0
-      ? previousWeekCounts.reduce((sum, count) => sum + count, 0) / previousWeekCounts.length
-      : null;
+  const last7DaysProgressPoints = getProgressPointsInWindow(snapshots, last7DaysStart, today);
+  const last14DaysProgressPoints = getProgressPointsInWindow(snapshots, last14DaysStart, today);
+  const weeklyProgressFromLast7Days = last7DaysProgressPoints / 100;
+  const weeklyProgressFromLast14DaysAverage = last14DaysProgressPoints > 0
+    ? (last14DaysProgressPoints / 100) / 2
+    : 0;
+  const effectiveLessonsPerWeek =
+    weeklyProgressFromLast7Days > 0
+      ? weeklyProgressFromLast7Days
+      : weeklyProgressFromLast14DaysAverage;
 
   return {
-    lessonsCompletedThisWeek,
-    averagePreviousWeeks,
-    effectiveLessonsPerWeek:
-      lessonsCompletedThisWeek > 0 ? lessonsCompletedThisWeek : (averagePreviousWeeks ?? 0),
-    hasHistory: completionDates.length > 0,
+    last7DaysProgressPoints,
+    last14DaysProgressPoints,
+    effectiveLessonsPerWeek,
+    hasRecentProgress:
+      weeklyProgressFromLast7Days > 0 || weeklyProgressFromLast14DaysAverage > 0,
   };
 }
 
-function buildPrediction(subjectsOverview: SubjectOverview[], subjects: LocalSubject[]) {
+function buildPrediction(subjectsOverview: SubjectOverview[], snapshots: LocalDailyProgressSnapshot[]) {
   const remainingLessons = subjectsOverview.reduce((sum, subject) => sum + subject.remainingLessons, 0);
-  const completionPace = getLessonCompletionPace(subjects);
-  const lessonsPerWeek = completionPace.effectiveLessonsPerWeek;
+  const progressPace = getProgressPace(snapshots);
+  const lessonsPerWeek = progressPace.effectiveLessonsPerWeek;
   const examDate =
     subjectsOverview
       .map((subject) => parseStoredDate(subject.examDate))
@@ -897,7 +979,7 @@ function buildPrediction(subjectsOverview: SubjectOverview[], subjects: LocalSub
     };
   }
 
-  if (!completionPace.hasHistory) {
+  if (!progressPace.hasRecentProgress) {
     return {
       predictedCompletionDate: null,
       recommendedLessonsPerWeek: examDate
@@ -908,8 +990,8 @@ function buildPrediction(subjectsOverview: SubjectOverview[], subjects: LocalSub
       status: "not_enough_data" as const,
       statusLabel: "Not enough data yet",
       summary: examDate
-        ? "Not enough data yet. Complete lessons so StudyFlow can project a realistic finish date before your exam."
-        : "Not enough data yet. Complete lessons so StudyFlow can learn your pace and unlock a finish prediction.",
+        ? "Not enough data yet. Add lesson progress in the last 7 to 14 days so StudyFlow can project a realistic finish date before your exam."
+        : "Not enough data yet. Add lesson progress in the last 7 to 14 days so StudyFlow can learn your pace and unlock a finish prediction.",
     };
   }
 
@@ -1082,7 +1164,7 @@ function buildAnalytics(store: StudyStore): AnalyticsSummary {
     currentStreak: calculateCurrentStreak(store.logs.map((log) => log.createdAt)),
     lastStudyDate,
     subjectCount: subjectsOverview.length,
-    projection: buildPrediction(subjectsOverview, store.subjects),
+    projection: buildPrediction(subjectsOverview, store.dailyProgressSnapshots),
   };
 }
 
@@ -1222,10 +1304,8 @@ function buildMotivationalWeeklyReport(store: StudyStore) {
   const studyDays = new Set(
     weeklyLogs.map((log) => new Date(log.createdAt).toDateString()),
   ).size;
-  const progressGained = weeklyLogs.reduce((sum, log) => sum + log.progressUpdate, 0);
-  const lessonsCompleted = getLessonCompletionDates(store.subjects).filter(
-    (completedAt) => completedAt.getTime() >= weekStart.getTime(),
-  ).length;
+  const progressGained = getProgressPointsInWindow(store.dailyProgressSnapshots, weekStart, weekEnd);
+  const lessonsCompleted = Number((progressGained / 100).toFixed(1));
   const consistencyScore = clamp((studyDays / 7) * 100, 0, 100);
 
   const motivationalFeedback =
@@ -1439,31 +1519,47 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
 
   const toggleLessonCompletion = useCallback(
     async (subjectId: string, lessonId: string) => {
-      await updateStore((currentStore) => ({
-        ...currentStore,
-        subjects: currentStore.subjects.map((subject) =>
-          subject.id === subjectId
-            ? {
-                ...subject,
-                chapters: subject.chapters.map((chapter) => ({
-                  ...chapter,
-                  lessons: chapter.lessons.map((lesson) =>
-                    lesson.id === lessonId
-                      ? {
-                          ...lesson,
-                          completionPercentage: lesson.isCompleted ? 0 : 100,
-                          isCompleted: !lesson.isCompleted,
-                          completedAt: lesson.isCompleted ? null : new Date().toISOString(),
-                          updatedAt: new Date().toISOString(),
-                        }
-                      : lesson,
-                  ),
-                })),
-                updatedAt: new Date().toISOString(),
-              }
-            : subject,
-        ),
-      }));
+      await updateStore((currentStore) => {
+        const updatedAt = new Date().toISOString();
+        let progressPointsAdded = 0;
+
+        return {
+          ...currentStore,
+          subjects: currentStore.subjects.map((subject) =>
+            subject.id === subjectId
+              ? {
+                  ...subject,
+                  chapters: subject.chapters.map((chapter) => ({
+                    ...chapter,
+                    lessons: chapter.lessons.map((lesson) =>
+                      lesson.id === lessonId
+                        ? (() => {
+                            progressPointsAdded = lesson.isCompleted
+                              ? 0
+                              : Math.max(100 - lesson.completionPercentage, 0);
+
+                            return {
+                              ...lesson,
+                              completionPercentage: lesson.isCompleted ? 0 : 100,
+                              isCompleted: !lesson.isCompleted,
+                              completedAt: lesson.isCompleted ? null : updatedAt,
+                              updatedAt,
+                            };
+                          })()
+                        : lesson,
+                    ),
+                  })),
+                  updatedAt,
+                }
+              : subject,
+          ),
+          dailyProgressSnapshots: mergeDailyProgressSnapshots(
+            currentStore.dailyProgressSnapshots,
+            updatedAt,
+            progressPointsAdded,
+          ),
+        };
+      });
     },
     [updateStore],
   );
@@ -1646,6 +1742,11 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
             : subject,
         ),
         logs: [studyLog, ...currentStore.logs],
+        dailyProgressSnapshots: mergeDailyProgressSnapshots(
+          currentStore.dailyProgressSnapshots,
+          createdAt,
+          studyLog.progressUpdate,
+        ),
       }));
 
       return studyLog;
