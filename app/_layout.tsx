@@ -16,6 +16,7 @@ import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { StudyDataProvider } from "@/app/context/study-data-context";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { Fonts } from "@/constants/theme";
+import { PlanningProvider } from "@/app/context/planning-context";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -91,14 +92,16 @@ export default function RootLayout() {
   const content = (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StudyDataProvider>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="setup" />
-          <Stack.Screen name="oauth/callback" />
-          <Stack.Screen name="resource-viewer" />
-          <Stack.Screen name="subject/[subjectId]" />
-        </Stack>
-        <StatusBar style="dark" />
+        <PlanningProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="setup" />
+            <Stack.Screen name="oauth/callback" />
+            <Stack.Screen name="resource-viewer" />
+            <Stack.Screen name="subject/[subjectId]" />
+          </Stack>
+          <StatusBar style="dark" />
+        </PlanningProvider>
       </StudyDataProvider>
     </GestureHandlerRootView>
   );

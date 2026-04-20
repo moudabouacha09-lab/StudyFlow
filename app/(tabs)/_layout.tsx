@@ -46,6 +46,13 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="planning"
+        options={{
+          title: "Planning",
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="calendar-check-outline" color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="study-space"
         options={{
           title: "Space",

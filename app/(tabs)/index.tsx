@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 
+import { usePlanning } from "@/app/context/planning-context";
 import { useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
@@ -25,7 +26,19 @@ export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, coach } = useStudyData();
+  const { isReady: isPlanningReady, isInitialized: isPlanningInitialized, overview: planningOverview } = usePlanning();
   const stackCards = width < 390;
+  const planningProgressColor =
+    planningOverview.completionPercentage > 70
+      ? premiumColors.green
+      : planningOverview.completionPercentage >= 40
+        ? premiumColors.warning
+        : premiumColors.danger;
+  const planningHelper = !isPlanningReady || !isPlanningInitialized
+    ? "Open Planning to preload your schedule."
+    : planningOverview.todayRemainingTasks > 0
+      ? `${planningOverview.todayRemainingTasks} tasks remaining today`
+      : "All done for today! 🎉";
 
   useEffect(() => {
     if (isReady && subjectsOverview.length === 0) {
@@ -83,6 +96,35 @@ export default function HomeScreen() {
             </View>
             <Text style={typography.body}>{coach.balanceAdvice}</Text>
           </View>
+        </AppCard>
+
+        <AppCard>
+          <AppSectionHeader
+            title="Planning Progress"
+            subtitle="Track checklist momentum across your full exam schedule."
+          />
+
+          <View style={styles.planningProgressHeader}>
+            <Text style={styles.planningProgressValue}>
+              {planningOverview.completedTasks}/{planningOverview.totalTasks}
+            </Text>
+            <Text style={typography.caption}>tasks completed</Text>
+          </View>
+
+          <View style={uiStyles.progressTrack}>
+            <View
+              style={[
+                uiStyles.progressFill,
+                {
+                  width: `${planningOverview.completionPercentage}%`,
+                  minWidth: planningOverview.totalTasks > 0 ? 10 : 0,
+                  backgroundColor: planningProgressColor,
+                },
+              ]}
+            />
+          </View>
+
+          <Text style={[typography.body, styles.planningHelper]}>{planningHelper}</Text>
         </AppCard>
 
         <View style={[styles.actionRow, stackCards && styles.stackColumn]}>
@@ -221,6 +263,20 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: "sans-serif-medium",
     fontWeight: "800",
+  },
+  planningProgressHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
+  },
+  planningProgressValue: {
+    color: premiumColors.text,
+    fontSize: 28,
+    fontWeight: "800",
+    fontFamily: "sans-serif-medium",
+  },
+  planningHelper: {
+    fontWeight: "700",
   },
   sectionBlock: {
     gap: spacing.md,
