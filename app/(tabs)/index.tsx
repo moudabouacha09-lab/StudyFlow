@@ -1,3 +1,4 @@
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React, { useEffect } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
@@ -9,6 +10,30 @@ import { AppScreen } from "@/components/app-screen";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { ProgressRing } from "@/components/study/progress-ring";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
+
+const DEFAULT_BAC_EXAM_DATE = "2026-05-03";
+const DAILY_QUOTES = [
+  "النجاح ليس مصادفة، بل هو نتيجة عمل متواصل 💪",
+  "كل دقيقة تذاكر فيها اليوم هي نقطة في ورقة الامتحان غداً 📝",
+  "الباكالوريا ليست نهاية الطريق، بل بداية المجد 🎓",
+  "تعب الدراسة أهون من تعب الندم 📚",
+  "أنت أقوى مما تظن، واصل 🔥",
+  "النوم الهنيء ليلة النتائج يستحق كل هذا التعب ✨",
+  "ركز على هدفك، الوقت لا يرحم ⏳",
+  "كل مسألة حللتها اليوم هي ثقة إضافية يوم الامتحان 💡",
+  "المذاكرة بتعب أحسن من البكاء بندم 😤",
+  "أنت لم تصل لهنا بالصدفة، واصل المشوار 🚀",
+  "الفجر وقت الأبطال، قم وذاكر ⭐",
+  "كل يوم تتقدم فيه هو يوم أقل على النجاح 📅",
+  "لا تقارن نفسك بغيرك، قارنها بأمسك 🪞",
+  "الصبر مفتاح الفرج، وأنت على الطريق الصح 🗝️",
+  "عقلك أقوى من أي كتاب، استخدمه جيداً 🧠",
+  "الليلة التي تنام فيها مرتاح الضمير تستحق الدراسة 🌙",
+  "النجاح حليف من يستمر لا من يتوقف 🏆",
+  "فيزياء اليوم، راحة الغد 🔬",
+  "أنت بطل الباك قبل أن تدخل القاعة 👑",
+  "كل صفحة تقرأها تقربك من حلمك 📖",
+];
 
 const formatProgress = (value: number) => {
   if (value <= 0) {
@@ -22,12 +47,42 @@ const formatProgress = (value: number) => {
   return Math.round(value).toString();
 };
 
+function getDayOfYear(date: Date) {
+  const startOfYear = new Date(date.getFullYear(), 0, 0);
+  const diff = date.getTime() - startOfYear.getTime();
+  return Math.floor(diff / 86400000);
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, coach } = useStudyData();
   const { isReady: isPlanningReady, isInitialized: isPlanningInitialized, overview: planningOverview } = usePlanning();
   const stackCards = width < 390;
+  const today = new Date();
+  const todayStart = new Date(today);
+  todayStart.setHours(0, 0, 0, 0);
+  const quoteOfTheDay = DAILY_QUOTES[getDayOfYear(todayStart) % DAILY_QUOTES.length];
+  const resolvedExamDate = new Date(`${DEFAULT_BAC_EXAM_DATE}T00:00:00`);
+  resolvedExamDate.setHours(0, 0, 0, 0);
+  const daysRemaining = Math.ceil((resolvedExamDate.getTime() - todayStart.getTime()) / 86400000);
+  const countdownColor =
+    daysRemaining >= 14
+      ? premiumColors.green
+      : daysRemaining >= 7
+        ? premiumColors.warning
+        : premiumColors.danger;
+  const countdownTint =
+    daysRemaining >= 14
+      ? "#F2FBEA"
+      : daysRemaining >= 7
+        ? "#FFF6E7"
+        : "#FFF0F0";
+  const countdownMessage =
+    daysRemaining === 0
+      ? "اليوم هو اليوم! أنت جاهز 💪"
+      : `باقي ${Math.max(daysRemaining, 0)} يوم على الباكالوريا 🎓`;
+  const streakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
   const planningProgressColor =
     planningOverview.completionPercentage > 70
       ? premiumColors.green
@@ -67,11 +122,38 @@ export default function HomeScreen() {
           </Text>
         </View>
 
+        <View style={[styles.topCardsRow, stackCards && styles.stackColumn]}>
+          <AppCard style={[styles.topCard, { backgroundColor: countdownTint }]}>
+            <View style={styles.topCardHeader}>
+              <MaterialCommunityIcons name="calendar-clock-outline" size={22} color={countdownColor} />
+              <Text style={[styles.topCardLabel, { color: countdownColor }]}>Countdown</Text>
+            </View>
+            <Text style={[styles.topCardValue, styles.arabicText]}>{countdownMessage}</Text>
+          </AppCard>
+
+          <AppCard style={[styles.topCard, styles.streakCard]}>
+            <View style={styles.topCardHeader}>
+              <MaterialCommunityIcons name="fire" size={22} color="#FF8A00" />
+              <Text style={styles.topCardLabel}>Streak</Text>
+            </View>
+            <Text style={[styles.streakValue, styles.arabicText]}>🔥 {analytics.currentStreak} يوم متواصل</Text>
+            <Text style={[typography.caption, styles.arabicText]}>{streakBadge}</Text>
+          </AppCard>
+        </View>
+
         <AppCard style={styles.heroCard}>
           <ProgressRing
             progress={analytics.overallProgress}
             helper="Overall progress is weighted by subject coefficient."
           />
+
+          <View style={styles.quoteCard}>
+            <View style={styles.quoteHeader}>
+              <MaterialCommunityIcons name="format-quote-close" size={20} color={premiumColors.indigo} />
+              <Text style={styles.quoteLabel}>Daily Motivational Quote</Text>
+            </View>
+            <Text style={[styles.quoteText, styles.arabicText]}>{quoteOfTheDay}</Text>
+          </View>
 
           <View style={[styles.statRow, stackCards && styles.stackColumn]}>
             <StatTile
@@ -80,9 +162,9 @@ export default function HomeScreen() {
               helper={`${analytics.weeklyLogsRemaining} left this week`}
             />
             <StatTile
-              label="Daily streak"
-              value={`${analytics.currentStreak}d`}
-              helper="Keep your chain alive today"
+              label="Today"
+              value={analytics.todayLogsCompleted}
+              helper="Sessions saved today"
             />
           </View>
 
@@ -231,6 +313,43 @@ const styles = StyleSheet.create({
   heroCard: {
     gap: spacing.lg,
   },
+  topCardsRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  topCard: {
+    flex: 1,
+    gap: spacing.sm,
+  },
+  streakCard: {
+    justifyContent: "space-between",
+  },
+  topCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  topCardLabel: {
+    color: premiumColors.label,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+  },
+  topCardValue: {
+    color: premiumColors.text,
+    fontSize: 18,
+    fontWeight: "800",
+    fontFamily: "sans-serif-medium",
+    lineHeight: 26,
+  },
+  streakValue: {
+    color: premiumColors.text,
+    fontSize: 22,
+    fontWeight: "800",
+    fontFamily: "sans-serif-medium",
+    lineHeight: 30,
+  },
   statRow: {
     flexDirection: "row",
     gap: spacing.sm,
@@ -250,6 +369,29 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: spacing.md,
     gap: spacing.sm,
+  },
+  quoteCard: {
+    backgroundColor: "#F2F6FF",
+    borderRadius: 16,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  quoteHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  quoteLabel: {
+    color: premiumColors.indigo,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.4,
+  },
+  quoteText: {
+    color: premiumColors.text,
+    fontSize: 16,
+    fontWeight: "700",
+    lineHeight: 24,
   },
   focusHeader: {
     flexDirection: "row",
@@ -277,6 +419,10 @@ const styles = StyleSheet.create({
   },
   planningHelper: {
     fontWeight: "700",
+  },
+  arabicText: {
+    textAlign: "right",
+    writingDirection: "rtl",
   },
   sectionBlock: {
     gap: spacing.md,

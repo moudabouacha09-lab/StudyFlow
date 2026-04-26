@@ -7,6 +7,8 @@ import { AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent
 import { ProgressRing } from "@/components/study/progress-ring";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
+const HEATMAP_COLORS = ["#E5E7EB", "#D4F5C0", "#95D56B", "#58CC02"] as const;
+
 const formatProgress = (value: number) => {
   if (value <= 0) {
     return "0";
@@ -17,6 +19,14 @@ const formatProgress = (value: number) => {
   }
 
   return Math.round(value).toString();
+};
+
+const formatHeatmapDate = (value: string | null) => {
+  if (!value) {
+    return null;
+  }
+
+  return new Date(`${value}T00:00:00`).toLocaleDateString();
 };
 
 export default function AnalyticsScreen() {
@@ -123,6 +133,42 @@ export default function AnalyticsScreen() {
             </Text>
           </AppCard>
         ) : null}
+
+        <AppCard>
+          <AppSectionHeader
+            title="Study heatmap"
+            subtitle="The last 30 days of lesson activity, using your existing study logs."
+          />
+
+          <View style={styles.heatmapGrid}>
+            {analytics.studyHeatmap.map((day) => (
+              <View key={day.date} style={styles.heatmapCellWrap}>
+                <View style={[styles.heatmapCell, { backgroundColor: HEATMAP_COLORS[day.intensity] }]} />
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.heatmapLegend}>
+            <Text style={typography.caption}>0</Text>
+            <View style={styles.heatmapLegendScale}>
+              {HEATMAP_COLORS.map((color) => (
+                <View key={color} style={[styles.heatmapLegendCell, { backgroundColor: color }]} />
+              ))}
+            </View>
+            <Text style={typography.caption}>5+</Text>
+          </View>
+
+          <Text style={[styles.heatmapSummary, styles.arabicText]}>
+            {analytics.topStudyDay.lessonsCount > 0
+              ? `أكثر يوم دراسة: ${analytics.topStudyDay.lessonsCount} دروس 📈`
+              : "أكثر يوم دراسة: لا يوجد بعد 📈"}
+          </Text>
+          {analytics.topStudyDay.date ? (
+            <Text style={[typography.caption, styles.arabicText]}>
+              {formatHeatmapDate(analytics.topStudyDay.date)}
+            </Text>
+          ) : null}
+        </AppCard>
 
         <View style={styles.sectionBlock}>
           <Text style={typography.sectionHeader}>Subject performance</Text>
@@ -236,5 +282,44 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.sm,
+  },
+  heatmapGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  heatmapCellWrap: {
+    width: 18,
+    height: 18,
+  },
+  heatmapCell: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 5,
+  },
+  heatmapLegend: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  heatmapLegendScale: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  heatmapLegendCell: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+  },
+  heatmapSummary: {
+    color: premiumColors.text,
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  arabicText: {
+    textAlign: "right",
+    writingDirection: "rtl",
   },
 });

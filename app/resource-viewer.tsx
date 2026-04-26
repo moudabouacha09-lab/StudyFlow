@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated as RNAnimated,
+  FlatList,
   Image,
   Pressable,
   ScrollView,
@@ -232,6 +233,7 @@ export default function ResourceViewerScreen() {
   );
   const [videoState, setVideoState] = useState({ currentTime: 0, duration: 0, playing: false });
   const [isAnyImageZoomed, setIsAnyImageZoomed] = useState(false);
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   useEffect(() => {
     if (viewerType !== "image") {
@@ -249,6 +251,10 @@ export default function ResourceViewerScreen() {
 
     return () => clearTimeout(timeout);
   }, [hintOpacity, viewerType]);
+
+  useEffect(() => {
+    setCurrentImageIndex((currentIndex) => Math.min(currentIndex, Math.max(imageUris.length - 1, 0)));
+  }, [imageUris.length]);
 
   useEffect(() => {
     if (viewerType !== "audio" || !uri) {
@@ -417,14 +423,31 @@ export default function ResourceViewerScreen() {
               <Text style={styles.zoomHintText}>Pinch to zoom</Text>
             </RNAnimated.View>
             <GestureDetector gesture={galleryScrollGesture}>
-              <ScrollView
-                contentContainerStyle={styles.galleryContent}
+              <FlatList
+                data={imageUris}
+                keyExtractor={(item, index) => `${item}-${index}`}
+                horizontal
+                pagingEnabled
+                bounces={false}
+                initialNumToRender={1}
+                maxToRenderPerBatch={2}
+                windowSize={3}
+                removeClippedSubviews
                 nestedScrollEnabled
-                scrollEnabled={!isAnyImageZoomed}
-                showsVerticalScrollIndicator={false}
-              >
-                {imageUris.map((imageUri, index) => (
-                  <View key={`${imageUri}-${index}`} style={[styles.galleryItem, { width, height }]}>
+                showsHorizontalScrollIndicator={false}
+                scrollEnabled={!isAnyImageZoomed && imageUris.length > 1}
+                getItemLayout={(_, index) => ({
+                  length: width,
+                  offset: width * index,
+                  index,
+                })}
+                onMomentumScrollEnd={(event) => {
+                  const nextIndex = Math.round(event.nativeEvent.contentOffset.x / Math.max(width, 1));
+                  setCurrentImageIndex(clamp(nextIndex, 0, Math.max(imageUris.length - 1, 0)));
+                  setIsAnyImageZoomed(false);
+                }}
+                renderItem={({ item: imageUri }) => (
+                  <View style={[styles.galleryItem, { width, height }]}>
                     <ZoomableImage
                       uri={imageUri}
                       frameWidth={width}
@@ -433,9 +456,16 @@ export default function ResourceViewerScreen() {
                       onZoomStateChange={setIsAnyImageZoomed}
                     />
                   </View>
-                ))}
-              </ScrollView>
+                )}
+              />
             </GestureDetector>
+            {imageUris.length > 1 ? (
+              <View style={styles.pageIndicator}>
+                <Text style={styles.pageIndicatorText}>
+                  {currentImageIndex + 1} / {imageUris.length}
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : (
           <View style={[styles.emptyState, { width, height }]}>
@@ -592,9 +622,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
   },
-  galleryContent: {
-    paddingVertical: 0,
-  },
   galleryItem: {
     width: "100%",
     alignItems: "center",
@@ -617,6 +644,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   zoomHintText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  pageIndicator: {
+    position: "absolute",
+    bottom: spacing.lg,
+    alignSelf: "center",
+    borderRadius: 999,
+    backgroundColor: "rgba(18,18,18,0.78)",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  pageIndicatorText: {
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "700",

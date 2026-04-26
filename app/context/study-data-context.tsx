@@ -93,6 +93,11 @@ export type LocalDailyProgressSnapshot = {
   progressPoints: number;
 };
 
+type StudyStreak = {
+  currentStreak: number;
+  lastStudyDate: string | null;
+};
+
 type StudySettings = {
   weeklyLogTarget: number;
   currentWeekStartDate: string;
@@ -104,6 +109,7 @@ type StudyStore = {
   logs: LocalStudyLog[];
   weeklyReports: LocalWeeklyReport[];
   dailyProgressSnapshots: LocalDailyProgressSnapshot[];
+  streak: StudyStreak;
   settings: StudySettings;
 };
 
@@ -131,8 +137,18 @@ export type AnalyticsSummary = {
   weeklyLogsRemaining: number;
   todayLogsCompleted: number;
   currentStreak: number;
+  streakMilestoneLabel: string | null;
   lastStudyDate: string | null;
   subjectCount: number;
+  studyHeatmap: Array<{
+    date: string;
+    lessonsCount: number;
+    intensity: 0 | 1 | 2 | 3;
+  }>;
+  topStudyDay: {
+    date: string | null;
+    lessonsCount: number;
+  };
   projection: {
     predictedCompletionDate: string | null;
     recommendedLessonsPerWeek: number;
@@ -278,6 +294,10 @@ const defaultStore: StudyStore = {
   logs: [],
   weeklyReports: [],
   dailyProgressSnapshots: [],
+  streak: {
+    currentStreak: 0,
+    lastStudyDate: null,
+  },
   settings: {
     weeklyLogTarget: WEEKLY_LOG_TARGET,
     currentWeekStartDate: startOfCurrentWeek().toISOString(),
@@ -594,15 +614,19 @@ function sanitizeStore(rawStore: unknown): StudyStore {
   }
 
   const settings = asObject(store.settings);
+  const streak = asObject(store.streak);
+  const sanitizedLogs = asArray(store.logs).map(sanitizeLog).filter(Boolean) as LocalStudyLog[];
+  const fallbackLastStudyDate = sanitizedLogs[0]?.createdAt ?? null;
+  const fallbackStreakCount =
+    sanitizedLogs.length > 0 ? calculateCurrentStreak(sanitizedLogs.map((log) => log.createdAt)) : 0;
 
   return {
     subjects: asArray(store.subjects).map(sanitizeSubject).filter(Boolean) as LocalSubject[],
-    logs: asArray(store.logs).map(sanitizeLog).filter(Boolean) as LocalStudyLog[],
+    logs: sanitizedLogs,
     weeklyReports: asArray(store.weeklyReports)
       .map(sanitizeWeeklyReport)
       .filter(Boolean) as LocalWeeklyReport[],
     dailyProgressSnapshots: (() => {
-      const sanitizedLogs = asArray(store.logs).map(sanitizeLog).filter(Boolean) as LocalStudyLog[];
       const sanitizedSnapshots = asArray(store.dailyProgressSnapshots)
         .map(sanitizeDailyProgressSnapshot)
         .filter(Boolean) as LocalDailyProgressSnapshot[];
@@ -611,6 +635,13 @@ function sanitizeStore(rawStore: unknown): StudyStore {
         ? sanitizedSnapshots.sort((left, right) => left.date.localeCompare(right.date))
         : buildDailyProgressSnapshotsFromLogs(sanitizedLogs);
     })(),
+    streak: normalizeStreakState({
+      currentStreak: Math.max(
+        0,
+        asNumber(streak?.currentStreak, fallbackStreakCount),
+      ),
+      lastStudyDate: asString(streak?.lastStudyDate, fallbackLastStudyDate ?? "") || null,
+    }),
     settings: normalizeStudySettings({
       weeklyLogTarget: Math.max(
         1,
@@ -647,6 +678,75 @@ function getCurrentWeekStartIso() {
   return startOfCurrentWeek().toISOString();
 }
 
+function getDayDifference(from: Date, to: Date) {
+  const fromDate = new Date(from);
+  const toDate = new Date(to);
+  fromDate.setHours(0, 0, 0, 0);
+  toDate.setHours(0, 0, 0, 0);
+  return Math.round((toDate.getTime() - fromDate.getTime()) / 86400000);
+}
+
+function normalizeStreakState(streak: StudyStreak) {
+  const lastStudyDate = parseStoredDate(streak.lastStudyDate);
+  if (!lastStudyDate) {
+    return {
+      currentStreak: 0,
+      lastStudyDate: null,
+    };
+  }
+
+  const daysSinceLastStudy = getDayDifference(lastStudyDate, startOfToday());
+  return {
+    currentStreak: daysSinceLastStudy <= 1 ? Math.max(0, streak.currentStreak) : 0,
+    lastStudyDate: lastStudyDate.toISOString(),
+  };
+}
+
+function updateStreakForActivity(streak: StudyStreak, activityDate: string) {
+  const activityDay = parseStoredDate(activityDate);
+  if (!activityDay) {
+    return normalizeStreakState(streak);
+  }
+
+  const currentStreak = normalizeStreakState(streak);
+  const lastStudyDate = parseStoredDate(currentStreak.lastStudyDate);
+  if (!lastStudyDate) {
+    return {
+      currentStreak: 1,
+      lastStudyDate: activityDay.toISOString(),
+    };
+  }
+
+  const daysBetween = getDayDifference(lastStudyDate, activityDay);
+  if (daysBetween <= 0) {
+    return {
+      currentStreak: currentStreak.currentStreak,
+      lastStudyDate: lastStudyDate.toISOString(),
+    };
+  }
+
+  return {
+    currentStreak: daysBetween === 1 ? currentStreak.currentStreak + 1 : 1,
+    lastStudyDate: activityDay.toISOString(),
+  };
+}
+
+function getStreakMilestoneLabel(currentStreak: number) {
+  if (currentStreak >= 12) {
+    return "🥇 أسطورة الباك";
+  }
+
+  if (currentStreak >= 7) {
+    return "🥈 أسبوع كامل";
+  }
+
+  if (currentStreak >= 3) {
+    return "🥉 بداية جيدة";
+  }
+
+  return null;
+}
+
 function normalizeStudySettings(settings: StudySettings): StudySettings {
   const currentWeekStart = startOfCurrentWeek();
   const currentWeekStartIso = currentWeekStart.toISOString();
@@ -666,6 +766,7 @@ function normalizeStoreForCurrentWeek(store: StudyStore): StudyStore {
   return {
     ...store,
     settings: normalizeStudySettings(store.settings),
+    streak: normalizeStreakState(store.streak),
   };
 }
 
@@ -741,6 +842,60 @@ function calculateCurrentStreak(logDates: string[]) {
   }
 
   return streak;
+}
+
+function getHeatmapIntensity(lessonsCount: number): 0 | 1 | 2 | 3 {
+  if (lessonsCount >= 5) {
+    return 3;
+  }
+
+  if (lessonsCount >= 3) {
+    return 2;
+  }
+
+  if (lessonsCount >= 1) {
+    return 1;
+  }
+
+  return 0;
+}
+
+function buildStudyHeatmap(logs: LocalStudyLog[]) {
+  const today = startOfToday();
+  const lessonCountsByDate = logs.reduce((map, log) => {
+    if (!log.lessonId && log.progressUpdate <= 0) {
+      return map;
+    }
+
+    const dateKey = toDateKey(log.createdAt);
+    map.set(dateKey, (map.get(dateKey) ?? 0) + 1);
+    return map;
+  }, new Map<string, number>());
+
+  const heatmapDays = Array.from({ length: 30 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (29 - index));
+    const dateKey = toDateKey(date);
+    const lessonsCount = lessonCountsByDate.get(dateKey) ?? 0;
+    return {
+      date: dateKey,
+      lessonsCount,
+      intensity: getHeatmapIntensity(lessonsCount),
+    };
+  });
+
+  const topStudyDay = heatmapDays.reduce(
+    (best, day) => (day.lessonsCount > best.lessonsCount ? day : best),
+    { date: null as string | null, lessonsCount: 0, intensity: 0 as 0 | 1 | 2 | 3 },
+  );
+
+  return {
+    heatmapDays,
+    topStudyDay: {
+      date: topStudyDay.date,
+      lessonsCount: topStudyDay.lessonsCount,
+    },
+  };
 }
 
 function buildCurriculumText(subjectName: string, chapters: LocalChapter[], notes: string) {
@@ -1151,7 +1306,8 @@ function buildAnalytics(store: StudyStore): AnalyticsSummary {
   const todayLogsCompleted = store.logs.filter(
     (log) => new Date(log.createdAt) >= getTodayLogCounterStart(store.settings),
   ).length;
-  const lastStudyDate = store.logs[0]?.createdAt ?? null;
+  const lastStudyDate = store.streak.lastStudyDate ?? store.logs[0]?.createdAt ?? null;
+  const { heatmapDays, topStudyDay } = buildStudyHeatmap(store.logs);
 
   return {
     overallProgress,
@@ -1161,9 +1317,12 @@ function buildAnalytics(store: StudyStore): AnalyticsSummary {
     weeklyLogTarget: store.settings.weeklyLogTarget,
     weeklyLogsRemaining: Math.max(store.settings.weeklyLogTarget - weeklyLogsCompleted, 0),
     todayLogsCompleted,
-    currentStreak: calculateCurrentStreak(store.logs.map((log) => log.createdAt)),
+    currentStreak: store.streak.currentStreak,
+    streakMilestoneLabel: getStreakMilestoneLabel(store.streak.currentStreak),
     lastStudyDate,
     subjectCount: subjectsOverview.length,
+    studyHeatmap: heatmapDays,
+    topStudyDay,
     projection: buildPrediction(subjectsOverview, store.dailyProgressSnapshots),
   };
 }
@@ -1558,6 +1717,10 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
             updatedAt,
             progressPointsAdded,
           ),
+          streak:
+            progressPointsAdded > 0
+              ? updateStreakForActivity(currentStore.streak, updatedAt)
+              : currentStore.streak,
         };
       });
     },
@@ -1747,6 +1910,7 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
           createdAt,
           studyLog.progressUpdate,
         ),
+        streak: updateStreakForActivity(currentStore.streak, createdAt),
       }));
 
       return studyLog;
