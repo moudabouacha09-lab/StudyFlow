@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 
+import { useHunter } from "@/app/context/hunter-context";
 import { type LessonProgressStatus, useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
 import { AppTextInput } from "@/components/app-text-input";
@@ -19,6 +20,7 @@ export default function StudyLogScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ subjectId?: string | string[] }>();
   const { isReady, subjectsOverview, studyLogs, previewStudyLog, saveStudyLog } = useStudyData();
+  const { recordStudySession } = useHunter();
   const [entry, setEntry] = useState("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
@@ -99,6 +101,11 @@ export default function StudyLogScreen() {
         subjectId: selectedSubject.id,
         lessonId: selectedLessonId,
         status,
+      });
+      await recordStudySession({
+        subjectName: savedLog.subjectName,
+        status: savedLog.status,
+        progressUpdate: savedLog.progressUpdate,
       });
 
       setLastSavedInsight({

@@ -67,6 +67,13 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="runes"
+        options={{
+          title: "Runes",
+          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="shield-star-outline" color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="coach"
         options={{
           title: "Coach",

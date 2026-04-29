@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { useHunter } from "@/app/context/hunter-context";
 import { usePlanning } from "@/app/context/planning-context";
 import { useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
@@ -102,6 +103,14 @@ function timeToMinutes(value: string) {
   return hours * 60 + minutes;
 }
 
+function getTaskDurationHours(task: PlanningTask) {
+  if (!isValidTime(task.startTime) || !isValidTime(task.endTime)) {
+    return 0.5;
+  }
+
+  return Math.max((timeToMinutes(task.endTime) - timeToMinutes(task.startTime)) / 60, 0.5);
+}
+
 function createInitialFormState(date: string): TaskFormState {
   return {
     date,
@@ -119,7 +128,7 @@ function PlanningTaskCard({
   onDelete,
 }: {
   task: PlanningTask;
-  onToggle: (taskId: string) => void;
+  onToggle: (task: PlanningTask) => void;
   onEdit: (task: PlanningTask) => void;
   onDelete: (task: PlanningTask) => void;
 }) {
@@ -141,7 +150,7 @@ function PlanningTaskCard({
         bounciness: 8,
       }),
     ]).start();
-    onToggle(task.id);
+    onToggle(task);
   };
 
   return (
@@ -193,6 +202,7 @@ function PlanningTaskCard({
 export default function PlanningScreen() {
   const { isReady, isInitialized, tasks, dates, ensureInitialized, addTask, updateTask, deleteTask, toggleTaskDone } = usePlanning();
   const { subjectsOverview } = useStudyData();
+  const { recordPlanningTaskCompleted } = useHunter();
   const [selectedDate, setSelectedDate] = useState(toPlanningDateKey(new Date()));
   const [modalVisible, setModalVisible] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -322,8 +332,18 @@ export default function PlanningScreen() {
     );
   };
 
-  const handleToggleTask = (taskId: string) => {
-    void toggleTaskDone(taskId);
+  const handleToggleTask = (task: PlanningTask) => {
+    void (async () => {
+      await toggleTaskDone(task.id);
+      if (!task.done) {
+        const subjectName = splitPlanningSubject(task.subject);
+        await recordPlanningTaskCompleted({
+          subjectName: subjectName === "â€”" ? null : subjectName,
+          title: task.title,
+          hours: getTaskDurationHours(task),
+        });
+      }
+    })();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 

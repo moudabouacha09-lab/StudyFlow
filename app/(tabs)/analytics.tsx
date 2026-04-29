@@ -1,8 +1,10 @@
 import React from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
+import { useHunter } from "@/app/context/hunter-context";
 import { useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
+import { HunterStatsPanel } from "@/components/hunter/hunter-system-ui";
 import { AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { ProgressRing } from "@/components/study/progress-ring";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
@@ -32,9 +34,10 @@ const formatHeatmapDate = (value: string | null) => {
 export default function AnalyticsScreen() {
   const { width } = useWindowDimensions();
   const { isReady, analytics, subjectsOverview, weeklyReports } = useStudyData();
+  const { isReady: isHunterReady } = useHunter();
   const stackCards = width < 390;
 
-  if (!isReady) {
+  if (!isReady || !isHunterReady) {
     return (
       <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
         <View style={styles.loadingState}>
@@ -88,6 +91,8 @@ export default function AnalyticsScreen() {
             <StatTile label="Current streak" value={`${analytics.currentStreak}d`} />
           </View>
         </AppCard>
+
+        <HunterStatsPanel />
 
         {projection ? (
           <AppCard>

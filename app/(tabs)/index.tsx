@@ -4,9 +4,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 
+import { useHunter } from "@/app/context/hunter-context";
 import { usePlanning } from "@/app/context/planning-context";
 import { useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
+import {
+  BossBattlePanel,
+  DailyMissionsPanel,
+  HunterRankCard,
+  WeeklyChallengesPanel,
+} from "@/components/hunter/hunter-system-ui";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { ProgressRing } from "@/components/study/progress-ring";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
@@ -57,6 +64,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, coach } = useStudyData();
+  const { isReady: isHunterReady, syncSubjectProgressAchievement } = useHunter();
   const { isReady: isPlanningReady, isInitialized: isPlanningInitialized, overview: planningOverview } = usePlanning();
   const stackCards = width < 390;
   const today = new Date();
@@ -101,7 +109,18 @@ export default function HomeScreen() {
     }
   }, [isReady, router, subjectsOverview.length]);
 
-  if (!isReady) {
+  useEffect(() => {
+    if (!isReady || !isHunterReady || subjectsOverview.length === 0) {
+      return;
+    }
+
+    const allSubjectsReady = subjectsOverview.every(
+      (subject) => Number(subject.averageLessonProgress) >= 80,
+    );
+    void syncSubjectProgressAchievement(allSubjectsReady);
+  }, [isHunterReady, isReady, subjectsOverview, syncSubjectProgressAchievement]);
+
+  if (!isReady || !isHunterReady) {
     return (
       <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
         <View style={styles.loadingState}>
@@ -121,6 +140,8 @@ export default function HomeScreen() {
             Keep your subjects balanced, track real lesson progress, and stay motivated with a cleaner daily study flow.
           </Text>
         </View>
+
+        <HunterRankCard />
 
         <View style={[styles.topCardsRow, stackCards && styles.stackColumn]}>
           <AppCard style={[styles.topCard, { backgroundColor: countdownTint }]}>
@@ -179,6 +200,12 @@ export default function HomeScreen() {
             <Text style={typography.body}>{coach.balanceAdvice}</Text>
           </View>
         </AppCard>
+
+        <DailyMissionsPanel />
+
+        <WeeklyChallengesPanel />
+
+        <BossBattlePanel />
 
         <AppCard>
           <AppSectionHeader
