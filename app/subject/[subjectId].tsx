@@ -12,7 +12,6 @@ import * as Haptics from "expo-haptics";
 import * as DocumentPicker from "expo-document-picker";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 
-import { useHunter } from "@/app/context/hunter-context";
 import { type ResourceType, useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
 import { AppTextInput } from "@/components/app-text-input";
@@ -78,7 +77,6 @@ export default function SubjectDetailScreen() {
     updateResourceChapter,
     deleteResource,
   } = useStudyData();
-  const { recordLessonCompleted } = useHunter();
 
   const subjectId = useMemo(() => {
     const rawValue = Array.isArray(params.subjectId) ? params.subjectId[0] : params.subjectId;
@@ -647,9 +645,6 @@ export default function SubjectDetailScreen() {
                       onPress={async () => {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                         await toggleLessonCompletion(subject.id, lesson.id);
-                        if (!lesson.isCompleted) {
-                          await recordLessonCompleted({ subjectName: subject.name });
-                        }
                       }}
                     />
                   </View>

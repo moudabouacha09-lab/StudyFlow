@@ -19,26 +19,32 @@ import {
   useWindowDimensions,
 } from "react-native";
 
+import { usePlanning } from "@/app/context/planning-context";
 import {
+  ACHIEVEMENT_XP_REWARD,
   HUNTER_ACHIEVEMENTS,
+  HUNTER_EQUIPMENT,
   HUNTER_PROFILE_STORAGE_KEY,
   addHunterXP,
-  addSubjectStudyStats,
-  advanceMissionsByEvent,
+  calculateAwardedXP,
   compareRanks,
-  completeMissionListItem,
   createDefaultHunterProfile,
-  evaluateFullClearance,
+  deductHunterXP,
   evaluateHunterAchievements,
+  formatBossTimer,
+  getDailyXPCap,
   getRankState,
-  getMostProductiveSubject,
-  isBossAvailableToday,
+  hasEquipment,
+  isBossWindowOpen,
   normalizeHunterProfileForDate,
   sanitizeHunterProfile,
+  syncDailyMissionsWithPlanning,
   toHunterDateKey,
   updateHunterStreak,
+  type HunterAchievementId,
+  type HunterEquipmentId,
   type HunterMission,
-  type HunterMissionEvent,
+  type HunterPenaltyRecord,
   type HunterProfile,
   type HunterRank,
   type RankState,
@@ -50,25 +56,30 @@ type XPBurst = {
   label: string;
 };
 
-type RankUpBurst = {
+type RankBurst = {
   id: string;
   rank: HunterRank;
+  direction: "up" | "down";
 };
 
-type HunterXPSource =
-  | "lesson"
-  | "study_log"
-  | "planning_task"
-  | "daily_mission"
-  | "weekly_mission"
-  | "boss"
-  | "full_clearance";
+type UnlockBurst = {
+  id: string;
+  title: string;
+  subtitle: string;
+};
+
+type PenaltyBurst = {
+  id: string;
+  record: HunterPenaltyRecord;
+};
 
 type HunterProfileSummary = {
   rankState: RankState;
   achievementsEarned: number;
   achievementTotal: number;
-  mostProductiveSubject: string;
+  dailyXPCap: number;
+  dailyXPRemaining: number;
+  equipmentMultiplierLabel: string;
 };
 
 type HunterContextType = {
@@ -76,21 +87,14 @@ type HunterContextType = {
   profile: HunterProfile;
   summary: HunterProfileSummary;
   completeDailyMission: (missionId: string) => Promise<void>;
-  advanceDailyMission: (missionId: string, amount?: number) => Promise<void>;
+  updateDailyMission: (missionId: string, updates: { title: string; xp: number }) => Promise<void>;
+  addDailyMission: () => Promise<void>;
+  deleteDailyMission: (missionId: string) => Promise<void>;
   completeWeeklyMission: (missionId: string) => Promise<void>;
   advanceWeeklyMission: (missionId: string, amount?: number) => Promise<void>;
+  startBossBattle: () => Promise<void>;
   defeatBoss: () => Promise<void>;
-  recordLessonCompleted: (input: { subjectName: string }) => Promise<void>;
-  recordStudySession: (input: {
-    subjectName: string;
-    status: "started" | "reviewed" | "finished";
-    progressUpdate: number;
-  }) => Promise<void>;
-  recordPlanningTaskCompleted: (input: {
-    subjectName?: string | null;
-    title: string;
-    hours: number;
-  }) => Promise<void>;
+  recordEarlyStudyLog: (createdAt?: Date) => Promise<void>;
   syncSubjectProgressAchievement: (allSubjectsReady: boolean) => Promise<void>;
 };
 
@@ -100,220 +104,351 @@ function createEventId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function getHoursForStudyStatus(status: "started" | "reviewed" | "finished") {
-  if (status === "finished") {
-    return 1.25;
-  }
-
-  if (status === "reviewed") {
-    return 0.75;
-  }
-
-  return 0.5;
+function includesBacTopic(value: string) {
+  const normalized = value.toLowerCase();
+  return value.includes("باك") || normalized.includes("bac");
 }
 
-function getXPForStudyStatus(status: "started" | "reviewed" | "finished") {
-  if (status === "finished") {
-    return 120;
-  }
-
-  if (status === "reviewed") {
-    return 80;
-  }
-
-  return 50;
+function getUnlockedEquipmentDiff(before: HunterProfile, after: HunterProfile) {
+  return after.unlockedEquipment.filter((equipmentId) => !before.unlockedEquipment.includes(equipmentId));
 }
 
-function getMissionManualStep(mission: HunterMission) {
-  if (mission.unit === "hours") {
-    return 1;
-  }
-
-  return 1;
+function getPenaltyDiff(before: HunterProfile, after: HunterProfile) {
+  const beforeIds = new Set(before.penaltyHistory.map((penalty) => penalty.id));
+  return after.penaltyHistory.filter((penalty) => !beforeIds.has(penalty.id));
 }
 
-function maybeCountBacTopic(title: string) {
-  return title.includes("باك") || title.toLowerCase().includes("bac");
+function getAchievementRewardIds(profile: HunterProfile) {
+  return profile.achievements.filter(
+    (achievementId) => !profile.claimedAchievementRewards.includes(achievementId),
+  );
 }
 
-function applyCompletedMissionStats(profile: HunterProfile, mission: HunterMission) {
-  return {
-    ...profile,
-    stats: {
-      ...profile.stats,
-      totalMissions: profile.stats.totalMissions + 1,
-      dailyMissionsCompleted:
-        mission.kind === "daily"
-          ? profile.stats.dailyMissionsCompleted + 1
-          : profile.stats.dailyMissionsCompleted,
-      weeklyMissionsCompleted:
-        mission.kind === "weekly"
-          ? profile.stats.weeklyMissionsCompleted + 1
-          : profile.stats.weeklyMissionsCompleted,
-      bacTopicsCompleted:
-        mission.event === "bac_exam" || maybeCountBacTopic(mission.title)
-          ? profile.stats.bacTopicsCompleted + 1
-          : profile.stats.bacTopicsCompleted,
-    },
-  };
-}
-
-function applyMissionEvent(
+function awardXP(
   profile: HunterProfile,
-  missionGroup: "daily" | "weekly",
-  event: HunterMissionEvent,
-  amount: number,
-  now: Date,
+  baseXP: number,
+  source: "daily" | "weekly" | "boss" | "achievement",
 ) {
-  const completedAt = now.toISOString();
-  const missionKey = missionGroup === "daily" ? "dailyMissions" : "weeklyMissions";
-  const result = advanceMissionsByEvent(profile[missionKey], event, amount, completedAt);
-  let nextProfile = {
-    ...profile,
-    [missionKey]: result.missions,
-  };
-
-  result.missions.forEach((mission, index) => {
-    const previousMission = profile[missionKey][index];
-    if (!previousMission.completed && mission.completed) {
-      nextProfile = applyCompletedMissionStats(nextProfile, mission);
-    }
-  });
-
-  if (result.xpReward > 0) {
-    nextProfile = addHunterXP(nextProfile, result.xpReward);
+  const awardedXP = calculateAwardedXP(profile, baseXP, source);
+  let nextProfile = addHunterXP(profile, awardedXP);
+  if (source === "daily") {
+    nextProfile = {
+      ...nextProfile,
+      dailyXPEarned: nextProfile.dailyXPEarned + awardedXP,
+    };
   }
-
   return {
     profile: nextProfile,
-    xpReward: result.xpReward,
-    completedCount: result.completedCount,
+    awardedXP,
   };
 }
 
-function syncWeeklyStreakMission(profile: HunterProfile, now: Date) {
-  let xpReward = 0;
-  let nextProfile = {
-    ...profile,
-    weeklyMissions: profile.weeklyMissions.map((mission) => {
-      if (mission.event !== "streak" || mission.completed) {
-        return mission;
-      }
+function applyAchievementRewards(profile: HunterProfile) {
+  let nextProfile = evaluateHunterAchievements(profile);
+  let totalAwarded = 0;
+  let rewardIds = getAchievementRewardIds(nextProfile);
 
-      const progress = Math.min(profile.streak, mission.target);
-      const completed = progress >= mission.target;
-      const nextMission = {
-        ...mission,
-        progress,
-        completed,
-        completedAt: completed ? now.toISOString() : null,
-      };
-
-      if (completed) {
-        xpReward += mission.rewardXP;
-      }
-
-      return nextMission;
-    }),
-  };
-
-  nextProfile.weeklyMissions.forEach((mission, index) => {
-    const previousMission = profile.weeklyMissions[index];
-    if (!previousMission.completed && mission.completed) {
-      nextProfile = applyCompletedMissionStats(nextProfile, mission);
-    }
-  });
-
-  if (xpReward > 0) {
-    nextProfile = addHunterXP(nextProfile, xpReward);
+  while (rewardIds.length > 0) {
+    const rewardXP = rewardIds.length * ACHIEVEMENT_XP_REWARD;
+    const result = awardXP(nextProfile, rewardXP, "achievement");
+    totalAwarded += result.awardedXP;
+    nextProfile = evaluateHunterAchievements({
+      ...result.profile,
+      claimedAchievementRewards: [
+        ...result.profile.claimedAchievementRewards,
+        ...rewardIds,
+      ],
+    });
+    rewardIds = getAchievementRewardIds(nextProfile);
   }
 
   return {
     profile: nextProfile,
-    xpReward,
+    awardedXP: totalAwarded,
+  };
+}
+
+function syncUnlockedEquipment(profile: HunterProfile) {
+  const unlocked = HUNTER_EQUIPMENT
+    .filter((equipment) => profile.totalXP >= equipment.unlockedAt)
+    .map((equipment) => equipment.id);
+  const nextUnlocked = Array.from(new Set([...profile.unlockedEquipment, ...unlocked]));
+  const latestByType = (type: "weapon" | "armor" | "artifact") =>
+    [...HUNTER_EQUIPMENT]
+      .filter((equipment) => equipment.type === type && nextUnlocked.includes(equipment.id))
+      .sort((left, right) => right.unlockedAt - left.unlockedAt)[0]?.id ?? null;
+
+  return {
+    ...profile,
+    unlockedEquipment: nextUnlocked,
+    equippedWeapon: latestByType("weapon"),
+    equippedArmor: latestByType("armor"),
+    equippedArtifact: latestByType("artifact"),
   };
 }
 
 function finalizeProfile(profile: HunterProfile, now: Date) {
-  const fullClearance = evaluateFullClearance(profile, now);
+  const normalized = normalizeHunterProfileForDate(profile, now);
+  const achievementResult = applyAchievementRewards(normalized);
+  const finalProfile = syncUnlockedEquipment(
+    normalizeHunterProfileForDate(achievementResult.profile, now),
+  );
+
   return {
-    profile: evaluateHunterAchievements(normalizeHunterProfileForDate(fullClearance.profile, now)),
-    fullClearanceXP: fullClearance.bonusXP,
+    profile: finalProfile,
+    achievementXP: achievementResult.awardedXP,
   };
 }
 
-function playRankUpSoundPlaceholder() {
+function advanceWeeklyProgress(profile: HunterProfile, eventId: string, amount: number, now: Date) {
+  let weeklyXP = 0;
+  let nextProfile = {
+    ...profile,
+    weeklyMissions: profile.weeklyMissions.map((mission) => {
+      if (mission.id !== eventId && mission.event !== eventId) {
+        return mission;
+      }
+      if (mission.completedAt) {
+        return mission;
+      }
+      const progress = Math.min(mission.target, mission.progress + amount);
+      const completed = progress >= mission.target;
+      if (completed && !mission.xpAwarded) {
+        weeklyXP += mission.xp;
+      }
+      return {
+        ...mission,
+        progress,
+        completedAt: completed ? now.toISOString() : null,
+        xpAwarded: completed ? true : mission.xpAwarded,
+      };
+    }),
+  };
+
+  if (weeklyXP > 0) {
+    const result = awardXP(nextProfile, weeklyXP, "weekly");
+    nextProfile = {
+      ...result.profile,
+      stats: {
+        ...result.profile.stats,
+        totalMissions: result.profile.stats.totalMissions + 1,
+        weeklyMissionsCompleted: result.profile.stats.weeklyMissionsCompleted + 1,
+      },
+    };
+    return {
+      profile: nextProfile,
+      awardedXP: result.awardedXP,
+    };
+  }
+
+  return {
+    profile: nextProfile,
+    awardedXP: 0,
+  };
+}
+
+function syncWeeklyStreak(profile: HunterProfile, now: Date) {
+  const streakMission = profile.weeklyMissions.find((mission) => mission.event === "weekly_streak");
+  if (!streakMission || streakMission.completedAt) {
+    return { profile, awardedXP: 0 };
+  }
+  return advanceWeeklyProgress(
+    {
+      ...profile,
+      weeklyMissions: profile.weeklyMissions.map((mission) =>
+        mission.event === "weekly_streak"
+          ? { ...mission, progress: Math.min(profile.streak, mission.target) }
+          : mission,
+      ),
+    },
+    "weekly_streak",
+    0,
+    now,
+  );
+}
+
+function markDailyMissionComplete(profile: HunterProfile, missionId: string, now: Date) {
+  const mission = profile.dailyMissions.find((entry) => entry.id === missionId);
+  if (!mission || mission.completedAt) {
+    return {
+      profile,
+      awardedXP: 0,
+    };
+  }
+
+  const baseXP = mission.event === "early" && hasEquipment(profile, "system_watch")
+    ? mission.xp + 10
+    : mission.xp;
+  const xpResult = awardXP(profile, baseXP, "daily");
+  let nextProfile = {
+    ...xpResult.profile,
+    dailyMissions: xpResult.profile.dailyMissions.map((entry) =>
+      entry.id === missionId
+        ? {
+            ...entry,
+            completedAt: now.toISOString(),
+            xpAwarded: true,
+          }
+        : entry,
+    ),
+    stats: {
+      ...xpResult.profile.stats,
+      totalMissions: xpResult.profile.stats.totalMissions + 1,
+      dailyMissionsCompleted: xpResult.profile.stats.dailyMissionsCompleted + 1,
+      bacTopicsCompleted:
+        includesBacTopic(mission.title) || ["maths", "physics", "science"].includes(mission.event)
+          ? xpResult.profile.stats.bacTopicsCompleted + 1
+          : xpResult.profile.stats.bacTopicsCompleted,
+      earlyMorningCount:
+        mission.event === "early"
+          ? xpResult.profile.stats.earlyMorningCount + 1
+          : xpResult.profile.stats.earlyMorningCount,
+    },
+  };
+  let totalAwarded = xpResult.awardedXP;
+
+  if (includesBacTopic(mission.title) || ["maths", "physics", "science"].includes(mission.event)) {
+    const weeklyBac = advanceWeeklyProgress(nextProfile, "weekly_bac", 1, now);
+    nextProfile = weeklyBac.profile;
+    totalAwarded += weeklyBac.awardedXP;
+  }
+
+  if (["maths", "physics", "science", "humanities", "languages"].includes(mission.event)) {
+    const weeklySubjects = advanceWeeklyProgress(nextProfile, "weekly_subjects", 1, now);
+    nextProfile = weeklySubjects.profile;
+    totalAwarded += weeklySubjects.awardedXP;
+  }
+
+  const allDailyDone = nextProfile.dailyMissions.every((entry) => entry.completedAt);
+  const clearanceKey = `full-clearance-${toHunterDateKey(now)}`;
+  if (allDailyDone && !nextProfile.claimedBonuses.includes(clearanceKey)) {
+    nextProfile = updateHunterStreak(nextProfile, now);
+    const previousClearanceDate = nextProfile.stats.lastFullClearanceDate
+      ? new Date(`${nextProfile.stats.lastFullClearanceDate}T00:00:00`)
+      : null;
+    const today = new Date(`${toHunterDateKey(now)}T00:00:00`);
+    const fullClearanceStreak =
+      previousClearanceDate &&
+      Math.round((today.getTime() - previousClearanceDate.getTime()) / 86400000) === 1
+        ? nextProfile.stats.fullClearanceStreak + 1
+        : 1;
+
+    nextProfile = {
+      ...nextProfile,
+      claimedBonuses: [...nextProfile.claimedBonuses, clearanceKey],
+      stats: {
+        ...nextProfile.stats,
+        fullClearanceStreak,
+        lastFullClearanceDate: toHunterDateKey(now),
+      },
+    };
+
+    if (hasEquipment(nextProfile, "monarch_robe")) {
+      const robeBonus = awardXP(nextProfile, 50, "daily");
+      nextProfile = robeBonus.profile;
+      totalAwarded += robeBonus.awardedXP;
+    }
+
+    const weeklyStreak = syncWeeklyStreak(nextProfile, now);
+    nextProfile = weeklyStreak.profile;
+    totalAwarded += weeklyStreak.awardedXP;
+  }
+
+  return {
+    profile: nextProfile,
+    awardedXP: totalAwarded,
+  };
+}
+
+function playSoundPlaceholder() {
   return undefined;
 }
 
 export function HunterProvider({ children }: { children: ReactNode }) {
+  const { tasks: planningTasks, isReady: isPlanningReady } = usePlanning();
   const [profile, setProfile] = useState<HunterProfile>(() => createDefaultHunterProfile());
   const [isReady, setIsReady] = useState(false);
   const [xpBursts, setXpBursts] = useState<XPBurst[]>([]);
-  const [rankUpBurst, setRankUpBurst] = useState<RankUpBurst | null>(null);
+  const [rankBurst, setRankBurst] = useState<RankBurst | null>(null);
+  const [unlockBurst, setUnlockBurst] = useState<UnlockBurst | null>(null);
+  const [penaltyBurst, setPenaltyBurst] = useState<PenaltyBurst | null>(null);
   const profileRef = useRef(profile);
 
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
 
-  const pushXPBurst = useCallback((amount: number, source: HunterXPSource) => {
+  const pushXPBurst = useCallback((amount: number, label = "SYSTEM") => {
     if (amount <= 0) {
       return;
     }
-
-    const sourceLabel =
-      source === "boss"
-        ? "BOSS"
-        : source === "full_clearance"
-          ? "FULL CLEARANCE"
-          : "SYSTEM";
     setXpBursts((current) => [
       ...current,
       {
         id: createEventId("xp"),
         amount,
-        label: sourceLabel,
+        label,
       },
     ]);
   }, []);
+
+  const emitProfileEvents = useCallback(
+    (before: HunterProfile, after: HunterProfile, awardedXP: number, label: string) => {
+      if (awardedXP > 0) {
+        pushXPBurst(awardedXP, label);
+      }
+
+      if (compareRanks(after.rank, before.rank) > 0) {
+        playSoundPlaceholder();
+        setRankBurst({ id: createEventId("rank"), rank: after.rank, direction: "up" });
+      } else if (compareRanks(after.rank, before.rank) < 0) {
+        setRankBurst({ id: createEventId("rank-down"), rank: after.rank, direction: "down" });
+      }
+
+      const unlocked = getUnlockedEquipmentDiff(before, after);
+      if (unlocked.length > 0) {
+        const equipment = HUNTER_EQUIPMENT.find((item) => item.id === unlocked[unlocked.length - 1]);
+        if (equipment) {
+          setUnlockBurst({
+            id: createEventId("equipment"),
+            title: equipment.name,
+            subtitle: equipment.bonus,
+          });
+        }
+      }
+
+      const penalties = getPenaltyDiff(before, after);
+      if (penalties.length > 0) {
+        setPenaltyBurst({
+          id: createEventId("penalty"),
+          record: penalties[penalties.length - 1],
+        });
+      }
+    },
+    [pushXPBurst],
+  );
 
   const commitProfile = useCallback(
     async (
       updater: (currentProfile: HunterProfile, now: Date) => {
         profile: HunterProfile;
-        xpAwarded?: number;
-        xpSource?: HunterXPSource;
+        awardedXP?: number;
+        label?: string;
       },
     ) => {
       const now = new Date();
-      const before = normalizeHunterProfileForDate(profileRef.current, now);
-      const beforeRank = before.rank;
-      const result = updater(before, now);
+      const before = profileRef.current;
+      const normalizedBefore = normalizeHunterProfileForDate(before, now);
+      const result = updater(normalizedBefore, now);
       const finalized = finalizeProfile(result.profile, now);
       const nextProfile = finalized.profile;
-      const totalBurstXP = (result.xpAwarded ?? 0) + finalized.fullClearanceXP;
+      const totalAwarded = (result.awardedXP ?? 0) + finalized.achievementXP;
 
       profileRef.current = nextProfile;
       setProfile(nextProfile);
-
-      if (result.xpAwarded) {
-        pushXPBurst(result.xpAwarded, result.xpSource ?? "study_log");
-      }
-
-      if (finalized.fullClearanceXP > 0) {
-        pushXPBurst(finalized.fullClearanceXP, "full_clearance");
-      }
-
-      if (totalBurstXP > 0 && compareRanks(nextProfile.rank, beforeRank) > 0) {
-        playRankUpSoundPlaceholder();
-        setRankUpBurst({
-          id: createEventId("rank"),
-          rank: nextProfile.rank,
-        });
-      }
+      emitProfileEvents(before, nextProfile, totalAwarded, result.label ?? "SYSTEM");
     },
-    [pushXPBurst],
+    [emitProfileEvents],
   );
 
   useEffect(() => {
@@ -324,7 +459,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         const rawProfile = await AsyncStorage.getItem(HUNTER_PROFILE_STORAGE_KEY);
         const parsed = rawProfile ? JSON.parse(rawProfile) : null;
         const sanitized = sanitizeHunterProfile(parsed);
-
         if (isMounted) {
           profileRef.current = sanitized;
           setProfile(sanitized);
@@ -353,7 +487,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     if (!isReady) {
       return;
     }
-
     void AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
   }, [isReady, profile]);
 
@@ -363,86 +496,111 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     }
 
     const intervalId = setInterval(() => {
-      const normalized = normalizeHunterProfileForDate(profileRef.current);
-      if (
-        normalized.missionsLastReset !== profileRef.current.missionsLastReset ||
-        normalized.weeklyLastReset !== profileRef.current.weeklyLastReset ||
-        normalized.bossBattle.id !== profileRef.current.bossBattle.id
-      ) {
+      const before = profileRef.current;
+      const normalized = finalizeProfile(before, new Date()).profile;
+      if (JSON.stringify(normalized) !== JSON.stringify(before)) {
         profileRef.current = normalized;
         setProfile(normalized);
+        emitProfileEvents(before, normalized, 0, "SYSTEM");
       }
     }, 60000);
 
     return () => clearInterval(intervalId);
-  }, [isReady]);
+  }, [emitProfileEvents, isReady]);
+
+  useEffect(() => {
+    if (!isReady || !isPlanningReady) {
+      return;
+    }
+    const before = profileRef.current;
+    const synced = syncDailyMissionsWithPlanning(before, planningTasks);
+    if (synced !== before) {
+      profileRef.current = synced;
+      setProfile(synced);
+    }
+  }, [isPlanningReady, isReady, planningTasks]);
 
   const completeDailyMission = useCallback(
     async (missionId: string) => {
       await commitProfile((currentProfile, now) => {
-        const result = completeMissionListItem(currentProfile.dailyMissions, missionId, now.toISOString());
-        let nextProfile = {
-          ...currentProfile,
-          dailyMissions: result.missions,
-        };
-        let xpAwarded = 0;
-
-        if (result.completedMission) {
-          nextProfile = applyCompletedMissionStats(nextProfile, result.completedMission);
-          nextProfile = addHunterXP(nextProfile, result.completedMission.rewardXP);
-          xpAwarded = result.completedMission.rewardXP;
-        }
-
+        const result = markDailyMissionComplete(currentProfile, missionId, now);
         return {
-          profile: nextProfile,
-          xpAwarded,
-          xpSource: "daily_mission",
+          profile: result.profile,
+          awardedXP: result.awardedXP,
+          label: "DAILY QUEST",
         };
       });
     },
     [commitProfile],
   );
 
-  const advanceDailyMission = useCallback(
-    async (missionId: string, amount?: number) => {
-      const mission = profileRef.current.dailyMissions.find((entry) => entry.id === missionId);
-      if (!mission || mission.completed) {
-        return;
-      }
-
-      await commitProfile((currentProfile, now) => {
-        const completedAt = now.toISOString();
-        const nextMissions = currentProfile.dailyMissions.map((entry) => {
-          if (entry.id !== missionId || entry.completed) {
-            return entry;
-          }
-
-          const nextProgress = Math.min(entry.target, entry.progress + (amount ?? getMissionManualStep(entry)));
-          return {
-            ...entry,
-            progress: nextProgress,
-            completed: nextProgress >= entry.target,
-            completedAt: nextProgress >= entry.target ? completedAt : null,
-          };
-        });
-        const nextMission = nextMissions.find((entry) => entry.id === missionId);
-        const wasCompleted = currentProfile.dailyMissions.find((entry) => entry.id === missionId)?.completed ?? true;
-        let nextProfile = {
+  const updateDailyMission = useCallback(
+    async (missionId: string, updates: { title: string; xp: number }) => {
+      await commitProfile((currentProfile) => ({
+        profile: {
           ...currentProfile,
-          dailyMissions: nextMissions,
-        };
-        let xpAwarded = 0;
+          dailyMissions: currentProfile.dailyMissions.map((mission) =>
+            mission.id === missionId
+              ? {
+                  ...mission,
+                  title: updates.title.trim() || mission.title,
+                  xp: Math.max(40, Math.min(80, Math.round(updates.xp))),
+                  userEdited: true,
+                }
+              : mission,
+          ),
+        },
+        awardedXP: 0,
+      }));
+    },
+    [commitProfile],
+  );
 
-        if (nextMission && !wasCompleted && nextMission.completed) {
-          nextProfile = applyCompletedMissionStats(nextProfile, nextMission);
-          nextProfile = addHunterXP(nextProfile, nextMission.rewardXP);
-          xpAwarded = nextMission.rewardXP;
+  const addDailyMission = useCallback(async () => {
+    await commitProfile((currentProfile) => {
+      if (currentProfile.dailyMissions.length >= 10) {
+        return { profile: currentProfile, awardedXP: 0 };
+      }
+      const index = currentProfile.dailyMissions.length;
+      const dateKey = currentProfile.missionsLastReset ?? toHunterDateKey(new Date());
+      const mission: HunterMission = {
+        id: `custom-${dateKey}-${createEventId("mission")}`,
+        kind: "daily",
+        title: "مهمة تدريب إضافية",
+        subject: "Bonus",
+        xp: 40,
+        completedAt: null,
+        xpAwarded: false,
+        editable: true,
+        icon: "➕",
+        accentColor: "#6c63ff",
+        event: "hours",
+        source: "custom",
+        sourceTaskId: null,
+        userEdited: true,
+      };
+      return {
+        profile: {
+          ...currentProfile,
+          dailyMissions: [...currentProfile.dailyMissions.slice(0, index), mission],
+        },
+        awardedXP: 0,
+      };
+    });
+  }, [commitProfile]);
+
+  const deleteDailyMission = useCallback(
+    async (missionId: string) => {
+      await commitProfile((currentProfile) => {
+        if (currentProfile.dailyMissions.length <= 5) {
+          return { profile: currentProfile, awardedXP: 0 };
         }
-
         return {
-          profile: nextProfile,
-          xpAwarded,
-          xpSource: "daily_mission",
+          profile: {
+            ...currentProfile,
+            dailyMissions: currentProfile.dailyMissions.filter((mission) => mission.id !== missionId),
+          },
+          awardedXP: 0,
         };
       });
     },
@@ -452,23 +610,30 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   const completeWeeklyMission = useCallback(
     async (missionId: string) => {
       await commitProfile((currentProfile, now) => {
-        const result = completeMissionListItem(currentProfile.weeklyMissions, missionId, now.toISOString());
-        let nextProfile = {
-          ...currentProfile,
-          weeklyMissions: result.missions,
-        };
-        let xpAwarded = 0;
-
-        if (result.completedMission) {
-          nextProfile = applyCompletedMissionStats(nextProfile, result.completedMission);
-          nextProfile = addHunterXP(nextProfile, result.completedMission.rewardXP);
-          xpAwarded = result.completedMission.rewardXP;
+        const mission = currentProfile.weeklyMissions.find((entry) => entry.id === missionId);
+        if (!mission || mission.completedAt) {
+          return { profile: currentProfile, awardedXP: 0 };
         }
-
+        const nextProfile = {
+          ...currentProfile,
+          weeklyMissions: currentProfile.weeklyMissions.map((entry) =>
+            entry.id === missionId
+              ? { ...entry, progress: entry.target, completedAt: now.toISOString(), xpAwarded: true }
+              : entry,
+          ),
+        };
+        const xp = awardXP(nextProfile, mission.xp, "weekly");
         return {
-          profile: nextProfile,
-          xpAwarded,
-          xpSource: "weekly_mission",
+          profile: {
+            ...xp.profile,
+            stats: {
+              ...xp.profile.stats,
+              totalMissions: xp.profile.stats.totalMissions + 1,
+              weeklyMissionsCompleted: xp.profile.stats.weeklyMissionsCompleted + 1,
+            },
+          },
+          awardedXP: xp.awardedXP,
+          label: "DUNGEON RAID",
         };
       });
     },
@@ -476,220 +641,132 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   );
 
   const advanceWeeklyMission = useCallback(
-    async (missionId: string, amount?: number) => {
-      const mission = profileRef.current.weeklyMissions.find((entry) => entry.id === missionId);
-      if (!mission || mission.completed) {
-        return;
-      }
-
+    async (missionId: string, amount = 1) => {
       await commitProfile((currentProfile, now) => {
-        const completedAt = now.toISOString();
-        const nextMissions = currentProfile.weeklyMissions.map((entry) => {
-          if (entry.id !== missionId || entry.completed) {
-            return entry;
-          }
-
-          const nextProgress = Math.min(entry.target, entry.progress + (amount ?? getMissionManualStep(entry)));
-          return {
-            ...entry,
-            progress: nextProgress,
-            completed: nextProgress >= entry.target,
-            completedAt: nextProgress >= entry.target ? completedAt : null,
-          };
-        });
-        const nextMission = nextMissions.find((entry) => entry.id === missionId);
-        const wasCompleted = currentProfile.weeklyMissions.find((entry) => entry.id === missionId)?.completed ?? true;
-        let nextProfile = {
-          ...currentProfile,
-          weeklyMissions: nextMissions,
-        };
-        let xpAwarded = 0;
-
-        if (nextMission && !wasCompleted && nextMission.completed) {
-          nextProfile = applyCompletedMissionStats(nextProfile, nextMission);
-          nextProfile = addHunterXP(nextProfile, nextMission.rewardXP);
-          xpAwarded = nextMission.rewardXP;
-        }
-
+        const result = advanceWeeklyProgress(currentProfile, missionId, amount, now);
         return {
-          profile: nextProfile,
-          xpAwarded,
-          xpSource: "weekly_mission",
+          profile: result.profile,
+          awardedXP: result.awardedXP,
+          label: "DUNGEON RAID",
         };
       });
     },
     [commitProfile],
   );
 
-  const defeatBoss = useCallback(async () => {
+  const startBossBattle = useCallback(async () => {
     await commitProfile((currentProfile, now) => {
-      if (!isBossAvailableToday(currentProfile, now) || currentProfile.bossBattle.defeated) {
-        return {
-          profile: currentProfile,
-          xpAwarded: 0,
-          xpSource: "boss",
-        };
+      if (!isBossWindowOpen(currentProfile, now) || currentProfile.bossBattle.defeated) {
+        return { profile: currentProfile, awardedXP: 0 };
       }
-
-      const nextProfile = addHunterXP(
-        {
+      const startedAt = currentProfile.bossBattle.startedAt ?? now.toISOString();
+      const endsAt =
+        currentProfile.bossBattle.endsAt ??
+        new Date(new Date(startedAt).getTime() + currentProfile.bossBattle.durationSeconds * 1000).toISOString();
+      return {
+        profile: {
           ...currentProfile,
           bossBattle: {
             ...currentProfile.bossBattle,
-            defeated: true,
-            defeatedAt: now.toISOString(),
-          },
-          bossBadges: Array.from(new Set([...currentProfile.bossBadges, currentProfile.bossBattle.badgeName])),
-          stats: {
-            ...currentProfile.stats,
-            bossBattlesWon: currentProfile.stats.bossBattlesWon + 1,
-            bacTopicsCompleted: currentProfile.stats.bacTopicsCompleted + 1,
+            startedAt,
+            endsAt,
           },
         },
-        currentProfile.bossBattle.rewardXP,
-      );
-
-      return {
-        profile: nextProfile,
-        xpAwarded: currentProfile.bossBattle.rewardXP,
-        xpSource: "boss",
+        awardedXP: 0,
       };
     });
   }, [commitProfile]);
 
-  const recordLessonCompleted = useCallback(
-    async ({ subjectName }: { subjectName: string }) => {
-      await commitProfile((currentProfile, now) => {
-        let nextProfile = addSubjectStudyStats(updateHunterStreak(currentProfile, now), subjectName, 0.5);
-        nextProfile = addHunterXP(nextProfile, 100);
+  const defeatBoss = useCallback(async () => {
+    await commitProfile((currentProfile, now) => {
+      if (
+        !isBossWindowOpen(currentProfile, now) ||
+        currentProfile.bossBattle.defeated ||
+        !currentProfile.bossBattle.startedAt
+      ) {
+        return { profile: currentProfile, awardedXP: 0, label: "BOSS" };
+      }
 
-        const dailyExercise = applyMissionEvent(nextProfile, "daily", "exercise", 1, now);
-        nextProfile = dailyExercise.profile;
-        const dailyReview = applyMissionEvent(nextProfile, "daily", "review", 1, now);
-        nextProfile = dailyReview.profile;
-        const weeklyStreak = syncWeeklyStreakMission(nextProfile, now);
-        nextProfile = weeklyStreak.profile;
+      const startedAt = new Date(currentProfile.bossBattle.startedAt).getTime();
+      const rawTimeTaken = Math.max(0, Math.round((now.getTime() - startedAt) / 1000));
+      const timeTakenSeconds = Math.min(rawTimeTaken, currentProfile.bossBattle.durationSeconds);
+      const trophy = {
+        id: `${currentProfile.bossBattle.id}-trophy`,
+        bossName: currentProfile.bossBattle.name,
+        subject: currentProfile.bossBattle.subject,
+        defeatedAt: now.toISOString(),
+        timeTakenSeconds,
+        weekKey: currentProfile.bossBattle.weekKey,
+      };
+      const preAwardProfile = {
+        ...currentProfile,
+        weeklyBossDefeated: true,
+        bossBattle: {
+          ...currentProfile.bossBattle,
+          defeated: true,
+          defeatedAt: now.toISOString(),
+          timeTakenSeconds,
+        },
+        bossTrophies: [
+          trophy,
+          ...currentProfile.bossTrophies.filter((entry) => entry.id !== trophy.id),
+        ],
+        stats: {
+          ...currentProfile.stats,
+          totalBossesDefeated: currentProfile.stats.totalBossesDefeated + 1,
+          bacTopicsCompleted: currentProfile.stats.bacTopicsCompleted + 1,
+        },
+      };
+      const xp = awardXP(preAwardProfile, currentProfile.bossBattle.rewardXP, "boss");
+      return {
+        profile: xp.profile,
+        awardedXP: xp.awardedXP,
+        label: "BOSS SLAIN",
+      };
+    });
+  }, [commitProfile]);
 
-        return {
-          profile: nextProfile,
-          xpAwarded: 100 + dailyExercise.xpReward + dailyReview.xpReward + weeklyStreak.xpReward,
-          xpSource: "lesson",
-        };
-      });
+  const recordEarlyStudyLog = useCallback(
+    async (createdAt = new Date()) => {
+      if (createdAt.getHours() >= 6) {
+        return;
+      }
+      const earlyMission = profileRef.current.dailyMissions.find((mission) => mission.event === "early");
+      if (!earlyMission || earlyMission.completedAt) {
+        return;
+      }
+      await completeDailyMission(earlyMission.id);
     },
-    [commitProfile],
-  );
-
-  const recordStudySession = useCallback(
-    async (input: {
-      subjectName: string;
-      status: "started" | "reviewed" | "finished";
-      progressUpdate: number;
-    }) => {
-      await commitProfile((currentProfile, now) => {
-        const hours = getHoursForStudyStatus(input.status);
-        const baseXP = getXPForStudyStatus(input.status);
-        let nextProfile = addSubjectStudyStats(updateHunterStreak(currentProfile, now), input.subjectName, hours);
-
-        if (now.getHours() < 6) {
-          nextProfile = {
-            ...nextProfile,
-            stats: {
-              ...nextProfile.stats,
-              dawnStudies: nextProfile.stats.dawnStudies + 1,
-            },
-          };
-        }
-
-        nextProfile = addHunterXP(nextProfile, baseXP);
-        const dailyHours = applyMissionEvent(nextProfile, "daily", "hours", hours, now);
-        nextProfile = dailyHours.profile;
-        const dailyReview = applyMissionEvent(nextProfile, "daily", "review", input.status === "started" ? 0 : 1, now);
-        nextProfile = dailyReview.profile;
-        const weeklyStreak = syncWeeklyStreakMission(nextProfile, now);
-        nextProfile = weeklyStreak.profile;
-
-        return {
-          profile: nextProfile,
-          xpAwarded: baseXP + dailyHours.xpReward + dailyReview.xpReward + weeklyStreak.xpReward,
-          xpSource: "study_log",
-        };
-      });
-    },
-    [commitProfile],
-  );
-
-  const recordPlanningTaskCompleted = useCallback(
-    async (input: { subjectName?: string | null; title: string; hours: number }) => {
-      await commitProfile((currentProfile, now) => {
-        let nextProfile = addSubjectStudyStats(updateHunterStreak(currentProfile, now), input.subjectName, input.hours);
-        nextProfile = addHunterXP(nextProfile, 60);
-
-        const dailyHours = applyMissionEvent(nextProfile, "daily", "hours", input.hours, now);
-        nextProfile = dailyHours.profile;
-        const isBac = maybeCountBacTopic(input.title);
-        const dailyBac = applyMissionEvent(nextProfile, "daily", "bac_exam", isBac ? 1 : 0, now);
-        nextProfile = dailyBac.profile;
-        const weeklyBac = applyMissionEvent(nextProfile, "weekly", "bac_exam", isBac ? 1 : 0, now);
-        nextProfile = weeklyBac.profile;
-        const weeklyStreak = syncWeeklyStreakMission(nextProfile, now);
-        nextProfile = weeklyStreak.profile;
-
-        if (isBac) {
-          nextProfile = {
-            ...nextProfile,
-            stats: {
-              ...nextProfile.stats,
-              bacTopicsCompleted: nextProfile.stats.bacTopicsCompleted + 1,
-            },
-          };
-        }
-
-        return {
-          profile: nextProfile,
-          xpAwarded:
-            60 + dailyHours.xpReward + dailyBac.xpReward + weeklyBac.xpReward + weeklyStreak.xpReward,
-          xpSource: "planning_task",
-        };
-      });
-    },
-    [commitProfile],
+    [completeDailyMission],
   );
 
   const syncSubjectProgressAchievement = useCallback(
     async (allSubjectsReady: boolean) => {
-      await commitProfile((currentProfile) => {
-        if (currentProfile.stats.allSubjectProgressReady === allSubjectsReady) {
-          return {
-            profile: currentProfile,
-            xpAwarded: 0,
-            xpSource: "study_log",
-          };
-        }
-
-        return {
-          profile: evaluateHunterAchievements({
-            ...currentProfile,
-            stats: {
-              ...currentProfile.stats,
-              allSubjectProgressReady: allSubjectsReady,
-            },
-          }),
-          xpAwarded: 0,
-          xpSource: "study_log",
-        };
-      });
+      await commitProfile((currentProfile) => ({
+        profile: {
+          ...currentProfile,
+          stats: {
+            ...currentProfile.stats,
+            allSubjectProgressReady: allSubjectsReady,
+          },
+        },
+        awardedXP: 0,
+      }));
     },
     [commitProfile],
   );
 
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
+    const dailyXPCap = getDailyXPCap(profile);
+    const multiplier = dailyXPCap / 500;
     return {
       rankState,
       achievementsEarned: profile.achievements.length,
       achievementTotal: HUNTER_ACHIEVEMENTS.length,
-      mostProductiveSubject: getMostProductiveSubject(profile),
+      dailyXPCap,
+      dailyXPRemaining: Math.max(0, dailyXPCap - profile.dailyXPEarned),
+      equipmentMultiplierLabel: `x${Number(multiplier.toFixed(2))}`,
     };
   }, [profile]);
 
@@ -699,28 +776,30 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       profile,
       summary,
       completeDailyMission,
-      advanceDailyMission,
+      updateDailyMission,
+      addDailyMission,
+      deleteDailyMission,
       completeWeeklyMission,
       advanceWeeklyMission,
+      startBossBattle,
       defeatBoss,
-      recordLessonCompleted,
-      recordStudySession,
-      recordPlanningTaskCompleted,
+      recordEarlyStudyLog,
       syncSubjectProgressAchievement,
     }),
     [
-      advanceDailyMission,
+      addDailyMission,
       advanceWeeklyMission,
       completeDailyMission,
       completeWeeklyMission,
       defeatBoss,
+      deleteDailyMission,
       isReady,
       profile,
-      recordLessonCompleted,
-      recordPlanningTaskCompleted,
-      recordStudySession,
+      recordEarlyStudyLog,
+      startBossBattle,
       summary,
       syncSubjectProgressAchievement,
+      updateDailyMission,
     ],
   );
 
@@ -729,11 +808,15 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       {children}
       <HunterSystemOverlay
         xpBursts={xpBursts}
-        rankUpBurst={rankUpBurst}
+        rankBurst={rankBurst}
+        unlockBurst={unlockBurst}
+        penaltyBurst={penaltyBurst}
         onXPBurstDone={(burstId) =>
           setXpBursts((current) => current.filter((burst) => burst.id !== burstId))
         }
-        onRankUpDone={() => setRankUpBurst(null)}
+        onRankDone={() => setRankBurst(null)}
+        onUnlockDone={() => setUnlockBurst(null)}
+        onPenaltyDone={() => setPenaltyBurst(null)}
       />
     </HunterContext.Provider>
   );
@@ -741,17 +824,25 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
 function HunterSystemOverlay({
   xpBursts,
-  rankUpBurst,
+  rankBurst,
+  unlockBurst,
+  penaltyBurst,
   onXPBurstDone,
-  onRankUpDone,
+  onRankDone,
+  onUnlockDone,
+  onPenaltyDone,
 }: {
   xpBursts: XPBurst[];
-  rankUpBurst: RankUpBurst | null;
+  rankBurst: RankBurst | null;
+  unlockBurst: UnlockBurst | null;
+  penaltyBurst: PenaltyBurst | null;
   onXPBurstDone: (burstId: string) => void;
-  onRankUpDone: () => void;
+  onRankDone: () => void;
+  onUnlockDone: () => void;
+  onPenaltyDone: () => void;
 }) {
   return (
-    <View pointerEvents="none" style={styles.overlayRoot}>
+    <View pointerEvents="box-none" style={styles.overlayRoot}>
       {xpBursts.map((burst, index) => (
         <FloatingXPBurst
           key={burst.id}
@@ -760,8 +851,14 @@ function HunterSystemOverlay({
           onDone={() => onXPBurstDone(burst.id)}
         />
       ))}
-      {rankUpBurst ? (
-        <RankUpOverlay key={rankUpBurst.id} rank={rankUpBurst.rank} onDone={onRankUpDone} />
+      {rankBurst ? (
+        <RankOverlay key={rankBurst.id} burst={rankBurst} onDone={onRankDone} />
+      ) : null}
+      {unlockBurst ? (
+        <UnlockOverlay key={unlockBurst.id} burst={unlockBurst} onDone={onUnlockDone} />
+      ) : null}
+      {penaltyBurst ? (
+        <PenaltyOverlay key={penaltyBurst.id} burst={penaltyBurst} onDone={onPenaltyDone} />
       ) : null}
     </View>
   );
@@ -783,11 +880,7 @@ function FloatingXPBurst({
   useEffect(() => {
     Animated.parallel([
       Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 130,
-          useNativeDriver: true,
-        }),
+        Animated.timing(opacity, { toValue: 1, duration: 130, useNativeDriver: true }),
         Animated.timing(opacity, {
           toValue: 0,
           duration: 900,
@@ -816,6 +909,7 @@ function FloatingXPBurst({
 
   return (
     <Animated.View
+      pointerEvents="none"
       style={[
         styles.xpBurst,
         {
@@ -831,35 +925,32 @@ function FloatingXPBurst({
   );
 }
 
-function RankUpOverlay({
-  rank,
-  onDone,
-}: {
-  rank: HunterRank;
-  onDone: () => void;
-}) {
+function RankOverlay({ burst, onDone }: { burst: RankBurst; onDone: () => void }) {
   const { width, height } = useWindowDimensions();
   const flashOpacity = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.75)).current;
-  const rankState = getRankState(getRankMinimumXP(rank));
+  const rankState = getRankState(HUNTER_RANKS_MINIMUM[burst.rank]);
+  const danger = burst.direction === "down";
   const confetti = useMemo(
     () =>
-      Array.from({ length: 28 }, (_, index) => ({
-        id: `confetti-${rank}-${index}`,
+      Array.from({ length: danger ? 14 : 28 }, (_, index) => ({
+        id: `${burst.id}-${index}`,
         left: ((index * 37) % Math.max(width, 1)) - 8,
         size: 7 + (index % 4) * 3,
-        color: ["#A855F7", "#38BDF8", "#FACC15", "#F8FAFC", "#EF4444"][index % 5],
+        color: danger
+          ? ["#ff3b30", "#7f1d1d", "#c8d4ff"][index % 3]
+          : ["#6c63ff", "#4a6cf7", "#d69e2e", "#ffffff", "#30d158"][index % 5],
         delay: (index % 9) * 55,
         progress: new Animated.Value(0),
       })),
-    [rank, width],
+    [burst.id, danger, width],
   );
 
   useEffect(() => {
     Animated.sequence([
       Animated.timing(flashOpacity, {
-        toValue: 0.88,
+        toValue: danger ? 0.55 : 0.88,
         duration: 90,
         useNativeDriver: true,
       }),
@@ -871,11 +962,7 @@ function RankUpOverlay({
     ]).start();
 
     Animated.parallel([
-      Animated.timing(contentOpacity, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }),
+      Animated.timing(contentOpacity, { toValue: 1, duration: 220, useNativeDriver: true }),
       Animated.spring(scale, {
         toValue: 1,
         friction: 6,
@@ -895,11 +982,13 @@ function RankUpOverlay({
 
     const timeoutId = setTimeout(onDone, 1850);
     return () => clearTimeout(timeoutId);
-  }, [confetti, contentOpacity, flashOpacity, onDone, scale]);
+  }, [confetti, contentOpacity, danger, flashOpacity, onDone, scale]);
 
   return (
-    <View style={styles.rankOverlay}>
-      <Animated.View style={[styles.rankFlash, { opacity: flashOpacity }]} />
+    <View pointerEvents="none" style={styles.rankOverlay}>
+      <Animated.View
+        style={[styles.rankFlash, { backgroundColor: danger ? "#ff3b30" : "#f8fafc", opacity: flashOpacity }]}
+      />
       {confetti.map((piece) => {
         const translateY = piece.progress.interpolate({
           inputRange: [0, 1],
@@ -909,7 +998,6 @@ function RankUpOverlay({
           inputRange: [0, 1],
           outputRange: ["0deg", `${180 + piece.delay}deg`],
         });
-
         return (
           <Animated.View
             key={piece.id}
@@ -926,34 +1014,117 @@ function RankUpOverlay({
           />
         );
       })}
-      <Animated.View
-        style={[
-          styles.rankUpCard,
-          {
-            opacity: contentOpacity,
-            transform: [{ scale }],
-          },
-        ]}
-      >
-        <Text style={styles.rankUpEyebrow}>THE AWAKENING</Text>
-        <Text style={styles.rankUpText}>RANK UP! 🗡️</Text>
-        <Text style={styles.rankUpArabic}>أنت الآن {rankState.rank} Rank</Text>
+      <Animated.View style={[styles.rankCard, { opacity: contentOpacity, transform: [{ scale }] }]}>
+        <Text style={[styles.rankEyebrow, danger && styles.dangerText]}>
+          {danger ? "SYSTEM WARNING" : "THE AWAKENING"}
+        </Text>
+        <Text style={[styles.rankText, danger && styles.dangerText]}>
+          {danger ? "RANK DOWN ⬇️" : "RANK UP! 🗡️"}
+        </Text>
+        <Text style={styles.rankArabic}>أنت الآن {rankState.rank} Rank</Text>
       </Animated.View>
     </View>
   );
 }
 
-function getRankMinimumXP(rank: HunterRank) {
-  let total = 0;
-  const ranks: HunterRank[] = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
-  const thresholds = [500, 1500, 3000, 6000, 10000, 15000, 25000];
-  const targetIndex = ranks.indexOf(rank);
+const HUNTER_RANKS_MINIMUM: Record<HunterRank, number> = {
+  E: 0,
+  D: 800,
+  C: 2000,
+  B: 4000,
+  A: 7000,
+  S: 10000,
+  SS: 12500,
+  SSS: 15000,
+};
 
-  for (let index = 0; index < targetIndex; index += 1) {
-    total += thresholds[index] ?? 0;
-  }
+function UnlockOverlay({ burst, onDone }: { burst: UnlockBurst; onDone: () => void }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(20)).current;
 
-  return total;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }),
+        Animated.timing(opacity, {
+          toValue: 0,
+          duration: 500,
+          delay: 1600,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.spring(translateY, {
+        toValue: 0,
+        friction: 7,
+        tension: 70,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) {
+        onDone();
+      }
+    });
+  }, [onDone, opacity, translateY]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.unlockCard, { opacity, transform: [{ translateY }] }]}
+    >
+      <Text style={styles.unlockEyebrow}>ARSENAL UNLOCKED</Text>
+      <Text style={styles.unlockTitle}>{burst.title}</Text>
+      <Text style={styles.unlockSubtitle}>{burst.subtitle}</Text>
+    </Animated.View>
+  );
+}
+
+function PenaltyOverlay({ burst, onDone }: { burst: PenaltyBurst; onDone: () => void }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const shake = useRef(new Animated.Value(0)).current;
+  const record = burst.record;
+  const rankDropped = compareRanks(record.rankAfter, record.rankBefore) < 0;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
+        Animated.delay(3000),
+        Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+      ]),
+      Animated.sequence(
+        Array.from({ length: 8 }, (_, index) =>
+          Animated.timing(shake, {
+            toValue: index % 2 === 0 ? 1 : -1,
+            duration: 42,
+            useNativeDriver: true,
+          }),
+        ),
+      ),
+    ]).start(({ finished }) => {
+      if (finished) {
+        onDone();
+      }
+    });
+  }, [onDone, opacity, shake]);
+
+  const translateX = shake.interpolate({
+    inputRange: [-1, 1],
+    outputRange: [-6, 6],
+  });
+
+  return (
+    <Animated.View style={[styles.penaltyOverlay, { opacity, transform: [{ translateX }] }]}>
+      <Text style={styles.penaltyTitle}>⚠️ النظام غير راضٍ عنك أيها الصياد</Text>
+      <Text style={styles.penaltyLine}>لقد فشلت في إتمام مهامك اليومية</Text>
+      <Text style={styles.penaltyLine}>الضعفاء لا يستحقون الوصول للـ SSS Rank</Text>
+      <Text style={styles.penaltyResult}>
+        {record.skippedByArmor
+          ? "درع الظل امتص العقوبة هذا الأسبوع"
+          : `العقوبة: -${record.xpDeducted} XP | Streak: 0 | تحذير رتبة ⬇️`}
+      </Text>
+      {rankDropped ? <Text style={styles.rankDownText}>RANK DOWN ⬇️</Text> : null}
+    </Animated.View>
+  );
 }
 
 export function useHunter() {
@@ -961,11 +1132,10 @@ export function useHunter() {
   if (!context) {
     throw new Error("useHunter must be used within HunterProvider");
   }
-
   return context;
 }
 
-export { toHunterDateKey };
+export { formatBossTimer, toHunterDateKey };
 
 const styles = StyleSheet.create({
   overlayRoot: {
@@ -979,23 +1149,23 @@ const styles = StyleSheet.create({
     minWidth: 132,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(129, 140, 248, 0.8)",
-    backgroundColor: "rgba(10, 15, 30, 0.92)",
+    borderColor: "rgba(74, 108, 247, 0.9)",
+    backgroundColor: "rgba(8, 13, 31, 0.94)",
     paddingHorizontal: 14,
     paddingVertical: 10,
-    shadowColor: "#A855F7",
+    shadowColor: "#6c63ff",
     shadowOpacity: Platform.OS === "ios" ? 0.35 : 0,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 0 },
   },
   xpBurstLabel: {
-    color: "#93C5FD",
+    color: "#6b7db3",
     fontSize: 10,
     fontWeight: "900",
     letterSpacing: 1,
   },
   xpBurstText: {
-    color: "#F8FAFC",
+    color: "#c8d4ff",
     fontSize: 18,
     fontWeight: "900",
   },
@@ -1003,54 +1173,117 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(4, 6, 16, 0.72)",
+    backgroundColor: "rgba(8, 13, 31, 0.78)",
     overflow: "hidden",
   },
   rankFlash: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#F8FAFC",
   },
   confettiPiece: {
     position: "absolute",
     top: -20,
     borderRadius: 2,
-    shadowColor: "#FFFFFF",
+    shadowColor: "#ffffff",
     shadowOpacity: Platform.OS === "ios" ? 0.55 : 0,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 0 },
   },
-  rankUpCard: {
+  rankCard: {
     width: "86%",
     maxWidth: 420,
     borderWidth: 1,
-    borderColor: "rgba(216, 180, 254, 0.92)",
+    borderColor: "rgba(108, 99, 255, 0.92)",
     borderRadius: 18,
-    backgroundColor: "rgba(10, 15, 30, 0.96)",
+    backgroundColor: "rgba(13, 20, 51, 0.98)",
     padding: 26,
     alignItems: "center",
     gap: 10,
-    shadowColor: "#A855F7",
-    shadowOpacity: Platform.OS === "ios" ? 0.55 : 0,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 0 },
   },
-  rankUpEyebrow: {
-    color: "#93C5FD",
+  rankEyebrow: {
+    color: "#4a6cf7",
     fontSize: 12,
     fontWeight: "900",
     letterSpacing: 2,
   },
-  rankUpText: {
-    color: "#F8FAFC",
+  rankText: {
+    color: "#c8d4ff",
     fontSize: 34,
     fontWeight: "900",
     textAlign: "center",
   },
-  rankUpArabic: {
-    color: "#D8B4FE",
+  rankArabic: {
+    color: "#c8d4ff",
     fontSize: 22,
     fontWeight: "900",
     textAlign: "center",
     writingDirection: "rtl",
+  },
+  dangerText: {
+    color: "#ff3b30",
+  },
+  unlockCard: {
+    position: "absolute",
+    left: 20,
+    right: 20,
+    top: 96,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.55)",
+    backgroundColor: "rgba(13, 20, 51, 0.98)",
+    padding: 18,
+    gap: 6,
+  },
+  unlockEyebrow: {
+    color: "#4a6cf7",
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+  },
+  unlockTitle: {
+    color: "#ffffff",
+    fontSize: 20,
+    fontWeight: "900",
+    textAlign: "right",
+    writingDirection: "rtl",
+  },
+  unlockSubtitle: {
+    color: "#c8d4ff",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  penaltyOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(50, 6, 12, 0.94)",
+    padding: 28,
+    gap: 12,
+  },
+  penaltyTitle: {
+    color: "#fecaca",
+    fontSize: 23,
+    fontWeight: "900",
+    textAlign: "center",
+    writingDirection: "rtl",
+  },
+  penaltyLine: {
+    color: "#fca5a5",
+    fontSize: 17,
+    fontWeight: "800",
+    textAlign: "center",
+    writingDirection: "rtl",
+  },
+  penaltyResult: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "900",
+    textAlign: "center",
+    writingDirection: "rtl",
+  },
+  rankDownText: {
+    color: "#ff3b30",
+    fontSize: 32,
+    fontWeight: "900",
+    textAlign: "center",
   },
 });

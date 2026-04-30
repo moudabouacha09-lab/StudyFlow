@@ -20,7 +20,7 @@ export default function StudyLogScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ subjectId?: string | string[] }>();
   const { isReady, subjectsOverview, studyLogs, previewStudyLog, saveStudyLog } = useStudyData();
-  const { recordStudySession } = useHunter();
+  const { recordEarlyStudyLog } = useHunter();
   const [entry, setEntry] = useState("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
@@ -102,11 +102,7 @@ export default function StudyLogScreen() {
         lessonId: selectedLessonId,
         status,
       });
-      await recordStudySession({
-        subjectName: savedLog.subjectName,
-        status: savedLog.status,
-        progressUpdate: savedLog.progressUpdate,
-      });
+      await recordEarlyStudyLog(new Date(savedLog.createdAt));
 
       setLastSavedInsight({
         subjectName: savedLog.subjectName,
