@@ -26,7 +26,7 @@ export const AppTextInput = forwardRef<TextInput, AppTextInputProps>(function Ap
         multiline ? styles.multiline : styles.singleLine,
         {
           borderColor: colors.border,
-          backgroundColor: colors.surface,
+          backgroundColor: premiumColors.input,
           color: colors.foreground,
         },
         style,

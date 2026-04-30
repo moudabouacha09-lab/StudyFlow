@@ -358,7 +358,7 @@ export default function ResourceViewerScreen() {
                 <MaterialCommunityIcons
                   name={audioStatus.playing ? "pause" : "play"}
                   size={28}
-                  color={premiumColors.text}
+                  color="#FFFFFF"
                 />
                 <Text style={styles.playButtonText}>{audioStatus.playing ? "Pause" : "Play"}</Text>
               </Pressable>
@@ -407,7 +407,7 @@ export default function ResourceViewerScreen() {
                   <MaterialCommunityIcons
                     name={videoState.playing ? "pause" : "play"}
                     size={28}
-                    color={premiumColors.text}
+                    color="#FFFFFF"
                   />
                   <Text style={styles.playButtonText}>{videoState.playing ? "Pause" : "Play"}</Text>
                 </Pressable>
@@ -560,12 +560,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.sm,
     borderRadius: 999,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: premiumColors.indigo,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
   playButtonText: {
-    color: premiumColors.text,
+    color: "#FFFFFF",
     fontSize: 15,
     fontWeight: "800",
   },

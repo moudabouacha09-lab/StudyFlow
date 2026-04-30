@@ -132,6 +132,7 @@ export type HunterProfile = {
   dailyMissions: HunterMission[];
   weeklyMissions: HunterWeeklyMission[];
   achievements: HunterAchievementId[];
+  suppressedAchievements: HunterAchievementId[];
   stats: HunterStats;
   missionsLastReset: string | null;
   weeklyLastReset: string | null;
@@ -879,6 +880,7 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
     dailyMissions: createDefaultDailyMissions(dateKey),
     weeklyMissions: createWeeklyMissions(weekKey),
     achievements: [],
+    suppressedAchievements: [],
     stats: {
       totalMissions: 0,
       totalBossesDefeated: 0,
@@ -1086,6 +1088,9 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
     achievements: Array.from(
       new Set(asArray(profile.achievements).map((value) => asString(value)).filter(isAchievementId)),
     ),
+    suppressedAchievements: Array.from(
+      new Set(asArray(profile.suppressedAchievements).map((value) => asString(value)).filter(isAchievementId)),
+    ),
     stats: sanitizeStats(profile.stats),
     missionsLastReset: asString(profile.missionsLastReset) || asString(profile.dailyXPResetDate) || dateKey,
     weeklyLastReset: asString(profile.weeklyLastReset) || asString(profile.bossWeekResetDate) || weekKey,
@@ -1221,6 +1226,7 @@ function applyEquipmentUnlocks(profile: HunterProfile): HunterProfile {
 
 export function evaluateHunterAchievements(profile: HunterProfile): HunterProfile {
   const earned = new Set(profile.achievements);
+  const suppressed = new Set(profile.suppressedAchievements);
   const rank = getRankState(profile.totalXP).rank;
 
   if (profile.stats.dailyMissionsCompleted >= 1) {
@@ -1256,7 +1262,7 @@ export function evaluateHunterAchievements(profile: HunterProfile): HunterProfil
 
   return {
     ...profile,
-    achievements: Array.from(earned),
+    achievements: Array.from(earned).filter((achievementId) => !suppressed.has(achievementId)),
   };
 }
 

@@ -4,6 +4,38 @@ import themeConfig from "@/theme.config";
 
 export type ColorScheme = "light" | "dark";
 
+export const colors = {
+  background: "#080d1f",
+  backgroundCard: "#0d1433",
+  backgroundElevated: "#111827",
+  backgroundInput: "#0f1535",
+  textPrimary: "#c8d4ff",
+  textSecondary: "#6b7db3",
+  textMuted: "#3d4f7c",
+  textWhite: "#ffffff",
+  primary: "#4a6cf7",
+  primaryGlow: "#6c63ff",
+  secondary: "#1e2d6e",
+  success: "#30d158",
+  warning: "#ffd60a",
+  danger: "#ff3b30",
+  info: "#0a84ff",
+  tabActive: "#4a6cf7",
+  tabInactive: "#3d4f7c",
+  tabBackground: "#0a0e27",
+  cardBorder: "#1e2d6e",
+  cardShadow: "#000000",
+  subjectMaths: "#4a6cf7",
+  subjectPhysics: "#ff6b35",
+  subjectScience: "#30d158",
+  subjectArabic: "#ffd60a",
+  subjectFrench: "#ff3b30",
+  subjectEnglish: "#0a84ff",
+  subjectIslamic: "#34c759",
+  subjectHistory: "#af52de",
+  subjectPhilo: "#ff9f0a",
+} as const;
+
 export const ThemeColors = themeConfig.themeColors;
 
 type ThemeColorTokens = typeof ThemeColors;

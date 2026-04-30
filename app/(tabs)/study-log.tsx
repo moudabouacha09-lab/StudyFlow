@@ -197,7 +197,7 @@ export default function StudyLogScreen() {
                   key={option.value}
                   style={[
                     styles.statusCard,
-                    isSelected && { borderColor: premiumColors.indigo, backgroundColor: "#EEF0FF" },
+                    isSelected && { borderColor: premiumColors.indigo, backgroundColor: "rgba(74, 108, 247, 0.14)" },
                   ]}
                 >
                   <ChoiceChip

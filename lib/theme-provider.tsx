@@ -12,10 +12,7 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // The current UI is designed around a single bright palette.
-  // Locking the app to light mode prevents Android dark mode from inverting
-  // key controls like primary buttons and chips in the packaged APK.
-  const [colorScheme, setColorSchemeState] = useState<ColorScheme>("light");
+  const [colorScheme, setColorSchemeState] = useState<ColorScheme>("dark");
 
   const applyScheme = useCallback((scheme: ColorScheme) => {
     nativewindColorScheme.set(scheme);

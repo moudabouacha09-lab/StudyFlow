@@ -1,27 +1,32 @@
 import { Dimensions, Platform, StyleSheet } from "react-native";
 
-import { Fonts } from "@/constants/theme";
+import { Fonts, colors } from "@/constants/theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 export const premiumColors = {
-  background: "#F7F7F7",
-  surface: "#FFFFFF",
-  surfaceMuted: "#F1F4F8",
-  text: "#1A1A2E",
-  subjectText: "#2D2D2D",
-  body: "#555555",
-  label: "#888888",
-  indigo: "#4C4FD4",
-  green: "#58CC02",
-  greenDark: "#46A302",
-  border: "#E5E5E5",
-  hairline: "#D8DDE6",
-  danger: "#E45555",
-  warning: "#E8A23A",
-  success: "#58CC02",
-  tabInactive: "#AFAFAF",
-  shadow: "#0F172A",
+  background: colors.background,
+  surface: colors.backgroundCard,
+  surfaceMuted: colors.backgroundElevated,
+  input: colors.backgroundInput,
+  text: colors.textPrimary,
+  subjectText: colors.textPrimary,
+  body: colors.textSecondary,
+  label: colors.textMuted,
+  indigo: colors.primary,
+  glow: colors.primaryGlow,
+  green: colors.success,
+  greenDark: "#1ca84a",
+  border: colors.cardBorder,
+  hairline: colors.secondary,
+  danger: colors.danger,
+  warning: colors.warning,
+  success: colors.success,
+  info: colors.info,
+  tabActive: colors.tabActive,
+  tabInactive: colors.tabInactive,
+  tabBackground: colors.tabBackground,
+  shadow: colors.cardShadow,
 } as const;
 
 export const spacing = {
@@ -41,14 +46,15 @@ export const radii = {
 } as const;
 
 export const subjectAccentPalette = [
-  "#4C4FD4",
-  "#2D9CDB",
-  "#F59E0B",
-  "#14B8A6",
-  "#E76F51",
-  "#7C3AED",
-  "#10B981",
-  "#EF4444",
+  colors.subjectMaths,
+  colors.subjectPhysics,
+  colors.subjectScience,
+  colors.subjectArabic,
+  colors.subjectFrench,
+  colors.subjectEnglish,
+  colors.subjectIslamic,
+  colors.subjectHistory,
+  colors.subjectPhilo,
 ] as const;
 
 export function getSubjectAccentColor(subjectName: string) {
@@ -171,9 +177,9 @@ export const uiStyles = StyleSheet.create({
   primaryButton: {
     minHeight: 56,
     borderRadius: radii.md,
-    backgroundColor: premiumColors.green,
+    backgroundColor: premiumColors.indigo,
     borderBottomWidth: 4,
-    borderBottomColor: premiumColors.greenDark,
+    borderBottomColor: premiumColors.glow,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.lg,
@@ -221,7 +227,7 @@ export const uiStyles = StyleSheet.create({
     height: 12,
     width: "100%",
     borderRadius: radii.pill,
-    backgroundColor: "#E9EEF5",
+    backgroundColor: premiumColors.hairline,
     overflow: "hidden",
   },
   progressFill: {
@@ -243,4 +249,3 @@ export const uiStyles = StyleSheet.create({
     gap: spacing.sm,
   },
 });
-

@@ -42,6 +42,29 @@ const DAILY_QUOTES = [
   "كل صفحة تقرأها تقربك من حلمك 📖",
 ];
 
+const MOTIVATIONAL_QUOTES = [
+  "النجاح ليس مصادفة، بل هو نتيجة عمل متواصل 💪",
+  "كل دقيقة تذاكر فيها اليوم هي نقطة في ورقة الامتحان غداً 📝",
+  "الباكالوريا ليست نهاية الطريق، بل بداية المجد 🎓",
+  "تعب الدراسة أهون من تعب الندم 📚",
+  "أنت أقوى مما تظن، واصل 🔥",
+  "النوم الهنيء ليلة النتائج يستحق كل هذا التعب ✨",
+  "ركز على هدفك، الوقت لا يرحم ⏳",
+  "كل مسألة حللتها اليوم هي ثقة إضافية يوم الامتحان 💡",
+  "المذاكرة بتعب أحسن من البكاء بندم 😤",
+  "أنت لم تصل لهنا بالصدفة، واصل المشوار 🚀",
+  "الفجر وقت الأبطال، قم وذاكر ⭐",
+  "كل يوم تتقدم فيه هو يوم أقل على النجاح 📅",
+  "لا تقارن نفسك بغيرك، قارنها بأمسك 🪞",
+  "الصبر مفتاح الفرج، وأنت على الطريق الصح 🗝️",
+  "عقلك أقوى من أي كتاب، استخدمه جيداً 🧠",
+  "الليلة التي تنام فيها مرتاح الضمير تستحق الدراسة 🌙",
+  "النجاح حليف من يستمر لا من يتوقف 🏆",
+  "فيزياء اليوم، راحة الغد 🔬",
+  "أنت بطل الباك قبل أن تدخل القاعة 👑",
+  "كل صفحة تقرأها تقربك من حلمك 📖",
+];
+
 const formatProgress = (value: number) => {
   if (value <= 0) {
     return "0";
@@ -70,7 +93,7 @@ export default function HomeScreen() {
   const today = new Date();
   const todayStart = new Date(today);
   todayStart.setHours(0, 0, 0, 0);
-  const quoteOfTheDay = DAILY_QUOTES[getDayOfYear(todayStart) % DAILY_QUOTES.length];
+  const quoteOfTheDay = MOTIVATIONAL_QUOTES[getDayOfYear(todayStart) % MOTIVATIONAL_QUOTES.length];
   const resolvedExamDate = new Date(`${DEFAULT_BAC_EXAM_DATE}T00:00:00`);
   resolvedExamDate.setHours(0, 0, 0, 0);
   const daysRemaining = Math.ceil((resolvedExamDate.getTime() - todayStart.getTime()) / 86400000);
@@ -82,10 +105,10 @@ export default function HomeScreen() {
         : premiumColors.danger;
   const countdownTint =
     daysRemaining >= 14
-      ? "#F2FBEA"
+      ? "rgba(48, 209, 88, 0.12)"
       : daysRemaining >= 7
-        ? "#FFF6E7"
-        : "#FFF0F0";
+        ? "rgba(255, 214, 10, 0.12)"
+        : "rgba(255, 59, 48, 0.12)";
   const countdownMessage =
     daysRemaining === 0
       ? "اليوم هو اليوم! أنت جاهز 💪"
@@ -102,6 +125,12 @@ export default function HomeScreen() {
     : planningOverview.todayRemainingTasks > 0
       ? `${planningOverview.todayRemainingTasks} tasks remaining today`
       : "All done for today! 🎉";
+
+  const displayCountdownMessage =
+    daysRemaining === 0
+      ? "اليوم هو اليوم! أنت جاهز 💪"
+      : `باقي ${Math.max(daysRemaining, 0)} يوم على الباكالوريا 🎓`;
+  const displayStreakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
 
   useEffect(() => {
     if (isReady && subjectsOverview.length === 0) {
@@ -149,7 +178,7 @@ export default function HomeScreen() {
               <MaterialCommunityIcons name="calendar-clock-outline" size={22} color={countdownColor} />
               <Text style={[styles.topCardLabel, { color: countdownColor }]}>Countdown</Text>
             </View>
-            <Text style={[styles.topCardValue, styles.arabicText]}>{countdownMessage}</Text>
+            <Text style={[styles.topCardValue, styles.arabicText]}>{displayCountdownMessage}</Text>
           </AppCard>
 
           <AppCard style={[styles.topCard, styles.streakCard]}>
@@ -158,7 +187,7 @@ export default function HomeScreen() {
               <Text style={styles.topCardLabel}>Streak</Text>
             </View>
             <Text style={[styles.streakValue, styles.arabicText]}>🔥 {analytics.currentStreak} يوم متواصل</Text>
-            <Text style={[typography.caption, styles.arabicText]}>{streakBadge}</Text>
+            <Text style={[typography.caption, styles.arabicText]}>{displayStreakBadge}</Text>
           </AppCard>
         </View>
 
@@ -398,7 +427,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   quoteCard: {
-    backgroundColor: "#F2F6FF",
+    backgroundColor: "rgba(74, 108, 247, 0.14)",
+    borderWidth: 1,
+    borderColor: premiumColors.border,
     borderRadius: 16,
     padding: spacing.md,
     gap: spacing.sm,

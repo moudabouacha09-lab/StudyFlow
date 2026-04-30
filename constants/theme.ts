@@ -7,6 +7,7 @@ export {
   Fonts,
   SchemeColors,
   ThemeColors,
+  colors,
   type ColorScheme,
   type ThemeColorPalette,
 } from "@/lib/_core/theme";

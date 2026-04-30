@@ -96,6 +96,9 @@ type HunterContextType = {
   defeatBoss: () => Promise<void>;
   recordEarlyStudyLog: (createdAt?: Date) => Promise<void>;
   syncSubjectProgressAchievement: (allSubjectsReady: boolean) => Promise<void>;
+  resetTodayDailyMissions: () => Promise<void>;
+  resetHunterAchievementsAndTrophies: () => Promise<void>;
+  resetFullHunterProfile: () => Promise<void>;
 };
 
 const HunterContext = createContext<HunterContextType | undefined>(undefined);
@@ -451,6 +454,24 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     [emitProfileEvents],
   );
 
+  const replaceProfileWithoutFinalize = useCallback(
+    async (
+      updater: (currentProfile: HunterProfile, now: Date) => HunterProfile,
+      label = "SYSTEM RESET",
+    ) => {
+      const now = new Date();
+      const before = profileRef.current;
+      const normalizedBefore = normalizeHunterProfileForDate(before, now);
+      const nextProfile = updater(normalizedBefore, now);
+
+      profileRef.current = nextProfile;
+      setProfile(nextProfile);
+      await AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+      emitProfileEvents(before, nextProfile, 0, label);
+    },
+    [emitProfileEvents],
+  );
+
   useEffect(() => {
     let isMounted = true;
 
@@ -756,6 +777,60 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     [commitProfile],
   );
 
+  const resetTodayDailyMissions = useCallback(async () => {
+    await replaceProfileWithoutFinalize((currentProfile) => {
+      const xpAdjustedProfile = deductHunterXP(currentProfile, currentProfile.dailyXPEarned);
+
+      return {
+        ...xpAdjustedProfile,
+        dailyMissions: xpAdjustedProfile.dailyMissions.map((mission) => ({
+          ...mission,
+          completedAt: null,
+          xpAwarded: false,
+        })),
+        dailyXPEarned: 0,
+      };
+    }, "DAILY RESET");
+  }, [replaceProfileWithoutFinalize]);
+
+  const resetHunterAchievementsAndTrophies = useCallback(async () => {
+    await replaceProfileWithoutFinalize((currentProfile) => {
+      const currentlyQualifiedAchievements = evaluateHunterAchievements({
+        ...currentProfile,
+        achievements: [],
+      }).achievements;
+      const suppressedAchievements = Array.from(
+        new Set([
+          ...currentProfile.suppressedAchievements,
+          ...currentProfile.achievements,
+          ...currentlyQualifiedAchievements,
+        ]),
+      );
+
+      return {
+        ...currentProfile,
+        achievements: [],
+        bossTrophies: [],
+        weeklyBossDefeated: false,
+        suppressedAchievements,
+        claimedAchievementRewards: Array.from(
+          new Set([...currentProfile.claimedAchievementRewards, ...suppressedAchievements]),
+        ),
+      };
+    }, "TROPHY RESET");
+  }, [replaceProfileWithoutFinalize]);
+
+  const resetFullHunterProfile = useCallback(async () => {
+    const before = profileRef.current;
+    const freshProfile = createDefaultHunterProfile(new Date());
+
+    profileRef.current = freshProfile;
+    setProfile(freshProfile);
+    await AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(freshProfile));
+    emitProfileEvents(before, freshProfile, 0, "FULL RESET");
+    setRankBurst({ id: createEventId("rank-reset"), rank: "E", direction: "down" });
+  }, [emitProfileEvents]);
+
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
     const dailyXPCap = getDailyXPCap(profile);
@@ -785,6 +860,9 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       defeatBoss,
       recordEarlyStudyLog,
       syncSubjectProgressAchievement,
+      resetTodayDailyMissions,
+      resetHunterAchievementsAndTrophies,
+      resetFullHunterProfile,
     }),
     [
       addDailyMission,
@@ -796,6 +874,9 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       isReady,
       profile,
       recordEarlyStudyLog,
+      resetFullHunterProfile,
+      resetHunterAchievementsAndTrophies,
+      resetTodayDailyMissions,
       startBossBattle,
       summary,
       syncSubjectProgressAchievement,

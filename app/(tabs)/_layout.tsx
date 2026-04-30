@@ -19,7 +19,7 @@ export default function TabLayout() {
         lazy: true,
         ...runtimeTabOptions,
         tabBarButton: HapticTab,
-        tabBarActiveTintColor: premiumColors.green,
+        tabBarActiveTintColor: premiumColors.tabActive,
         tabBarInactiveTintColor: premiumColors.tabInactive,
         tabBarHideOnKeyboard: true,
         tabBarLabelStyle: styles.label,
@@ -93,7 +93,7 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: premiumColors.surface,
+    backgroundColor: premiumColors.tabBackground,
     borderTopWidth: 1,
     borderTopColor: premiumColors.border,
   },

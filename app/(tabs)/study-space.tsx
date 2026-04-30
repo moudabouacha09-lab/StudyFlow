@@ -542,7 +542,7 @@ const styles = StyleSheet.create({
   },
   folderCardActive: {
     borderColor: premiumColors.indigo,
-    backgroundColor: "#EEF0FF",
+    backgroundColor: "rgba(74, 108, 247, 0.14)",
   },
   folderTitle: {
     color: premiumColors.text,

@@ -102,7 +102,7 @@ export default function RootLayout() {
               <Stack.Screen name="resource-viewer" />
               <Stack.Screen name="subject/[subjectId]" />
             </Stack>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
           </HunterProvider>
         </PlanningProvider>
       </StudyDataProvider>

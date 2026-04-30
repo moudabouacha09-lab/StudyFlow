@@ -7,7 +7,7 @@ import { useSetup } from "@/app/context/setup-context";
 import { AppScreen } from "@/components/app-screen";
 import { AppTextInput } from "@/components/app-text-input";
 import { AppButton, AppCard, AppSectionHeader, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
-import { spacing, typography } from "@/constants/premium-ui";
+import { premiumColors, spacing, typography } from "@/constants/premium-ui";
 
 export default function Step1Subjects() {
   const { setup, addSubject, removeSubject, goToStep, setCurrentSubjectIndex } = useSetup();
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   eyebrow: {
-    color: "#4C4FD4",
+    color: premiumColors.indigo,
     fontSize: 12,
     fontWeight: "800",
     letterSpacing: 1,
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
     ...typography.statLabel,
   },
   helperPanel: {
-    backgroundColor: "#F1F4F8",
+    backgroundColor: premiumColors.surfaceMuted,
     borderRadius: 16,
     padding: spacing.md,
     gap: spacing.sm,

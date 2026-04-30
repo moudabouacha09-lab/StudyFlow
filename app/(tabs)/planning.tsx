@@ -60,7 +60,7 @@ function getPlanningTaskColor(subject: string) {
     return "#14B8A6";
   }
   if (normalized.includes("فيزياء")) {
-    return "#4C4FD4";
+    return premiumColors.indigo;
   }
   if (normalized.includes("رياضيات")) {
     return "#F59E0B";
@@ -589,7 +589,9 @@ const styles = StyleSheet.create({
   dayTitleBadge: {
     alignSelf: "flex-start",
     borderRadius: 999,
-    backgroundColor: "#EEF0FF",
+    backgroundColor: "rgba(74, 108, 247, 0.14)",
+    borderWidth: 1,
+    borderColor: premiumColors.border,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
@@ -652,7 +654,7 @@ const styles = StyleSheet.create({
   timelineLine: {
     flex: 1,
     width: 2,
-    backgroundColor: "#D9DFEA",
+    backgroundColor: premiumColors.border,
     marginTop: 6,
     borderRadius: 999,
   },
@@ -661,7 +663,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   taskCardDone: {
-    backgroundColor: "#F3F6F8",
+    backgroundColor: premiumColors.surfaceMuted,
     opacity: 0.88,
   },
   taskTopRow: {
@@ -716,7 +718,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 2,
     borderColor: premiumColors.green,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: premiumColors.input,
   },
   checkboxDone: {
     backgroundColor: premiumColors.green,
@@ -796,7 +798,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: premiumColors.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: premiumColors.input,
     paddingHorizontal: 16,
     paddingVertical: 12,
     color: premiumColors.text,
