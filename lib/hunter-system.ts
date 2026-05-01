@@ -213,11 +213,14 @@ export function validateDailyMissions(
   missions: HunterMission[],
 ): { valid: boolean; error: string | null } {
   if (missions.length < 5) {
-    return { valid: false, error: "\u26a0\ufe0f Minimum 5 missions required!" };
+    return { valid: false, error: "يجب أن يكون لديك 5 مهام على الأقل" };
   }
-  const mainCount = missions.filter((m) => isMainSubject(m.subject)).length;
+  const mainSubjects = ['Maths', 'Physics', 'Science'];
+  const mainCount = missions.filter(m =>
+    mainSubjects.some(s => m.subject.toLowerCase().includes(s.toLowerCase()))
+  ).length;
   if (mainCount < 2) {
-    return { valid: false, error: "\u26a0\ufe0f At least 2 main subjects (\u2b50) must remain!" };
+    return { valid: false, error: "يجب بقاء مهمتين من (رياضيات/فيزياء/علوم)" };
   }
   return { valid: true, error: null };
 }
@@ -819,41 +822,41 @@ export function createPlanningDailyMissions(dateKey: string, tasks: PlanningTask
 export function createWeeklyMissions(weekKey: string): HunterWeeklyMission[] {
   return [
     {
-      ...createDailyMission(weekKey, 0, "Any", 80, "auto", undefined, "Seal of Memoization: راجع كل مواد الحفظ (إسلامية، تاريخ، فلسفة، عربية، فرنسية، إنجليزية)"),
+      ...createDailyMission(weekKey, 0, "Any", 80, "auto", undefined, "ختم مواد الحفظ 📚: إسلامية + تاريخ/جغرافيا + فلسفة + عربية"),
       id: `weekly-${weekKey}-memo`,
       kind: "weekly",
       event: "weekly_memo",
-      icon: "🧠",
+      icon: "📚",
       xp: 600,
       progress: 0,
-      target: 6,
+      target: 4,
     },
     {
-      ...createDailyMission(weekKey, 1, "Any", 80, "auto", undefined, "Seal of Logic: راجع كل مواد المنطق (رياضيات، فيزياء، علوم)"),
+      ...createDailyMission(weekKey, 1, "Any", 80, "auto", undefined, "ختم مواد الفهم 🧠: رياضيات + فيزياء + علوم"),
       id: `weekly-${weekKey}-logic`,
       kind: "weekly",
       event: "weekly_logic",
-      icon: "⚔️",
+      icon: "🧠",
       xp: 700,
       progress: 0,
       target: 3,
     },
     {
-      ...createDailyMission(weekKey, 2, "Any", 80, "auto", undefined, "BAC Conqueror: حل موضوع باك لكل مادة (9 مواد)"),
+      ...createDailyMission(weekKey, 2, "Any", 80, "auto", undefined, "فاتح البكالوريات ⚔️: باكالوريا واحدة لكل مادة من الـ9"),
       id: `weekly-${weekKey}-bac-conqueror`,
       kind: "weekly",
       event: "weekly_bac_conqueror",
-      icon: "🏆",
+      icon: "⚔️",
       xp: 1000,
       progress: 0,
       target: 9,
     },
     {
-      ...createDailyMission(weekKey, 3, "Any", 80, "auto", undefined, "Absolute Persistence: 0 أيام فائتة + 5 مهام/يوم طوال الأسبوع"),
+      ...createDailyMission(weekKey, 3, "Any", 80, "auto", undefined, "الصمود الكامل 💎: لا تفوت يوماً + 5 مهام يومياً"),
       id: `weekly-${weekKey}-persistence`,
       kind: "weekly",
       event: "weekly_persistence",
-      icon: "💪",
+      icon: "💎",
       xp: 500,
       progress: 0,
       target: 7,

@@ -18,6 +18,7 @@ import {
 import { useHunter } from "@/app/context/hunter-context";
 import { AppButton, AppSectionHeader } from "@/components/premium-ui";
 import { spacing } from "@/constants/premium-ui";
+import { Fonts } from "@/lib/_core/theme";
 import {
   HUNTER_ACHIEVEMENTS,
   HUNTER_COLORS,
@@ -36,6 +37,18 @@ import {
 
 function formatXP(value: number) {
   return Math.round(value).toLocaleString();
+}
+
+function debounce<T extends (...args: any[]) => void>(func: T, wait: number) {
+  let timeout: ReturnType<typeof setTimeout>;
+  return function executedFunction(...args: Parameters<T>) {
+    const later = () => {
+      clearTimeout(timeout);
+      func(...args);
+    };
+    clearTimeout(timeout);
+    timeout = setTimeout(later, wait);
+  };
 }
 
 function usePulse() {
@@ -103,7 +116,7 @@ export function HunterXPBar({
   );
 }
 
-export function HunterRankCard({ compact = false }: { compact?: boolean }) {
+export const HunterRankCard = React.memo(function HunterRankCard({ compact = false }: { compact?: boolean }) {
   const { profile, summary } = useHunter();
   const rankState = summary.rankState;
   const definition = rankState.definition;
@@ -113,7 +126,10 @@ export function HunterRankCard({ compact = false }: { compact?: boolean }) {
       : `${formatXP(rankState.currentLevelXP)} / ${formatXP(rankState.nextLevelXP)} XP`;
 
   return (
-    <SystemPanel style={compact ? styles.compactPanel : undefined}>
+    <SystemPanel style={[
+      compact ? styles.compactPanel : undefined,
+      { borderColor: definition.borderColor, shadowColor: definition.borderColor }
+    ]}>
       <View style={styles.systemHeaderRow}>
         <View>
           <Text style={styles.systemEyebrow}>STATUS WINDOW</Text>
@@ -151,9 +167,9 @@ export function HunterRankCard({ compact = false }: { compact?: boolean }) {
       </View>
     </SystemPanel>
   );
-}
+});
 
-function MissionCard({
+export const MissionCard = React.memo(function MissionCard({
   mission,
   onComplete,
   onEdit,
@@ -169,64 +185,47 @@ function MissionCard({
   const completed = Boolean(mission.completedAt);
 
   return (
-    <View
-      style={[
-        styles.missionCard,
-        { borderLeftColor: mission.accentColor },
-        completed && styles.missionCardDone,
+    <Pressable
+      disabled={completed}
+      onPress={() => onComplete(mission.id)}
+      style={({ pressed }) => [
+        styles.questInfoRow,
+        completed && styles.questInfoRowDone,
+        pressed && !completed && { opacity: 0.7 },
       ]}
     >
-      <View style={styles.missionTopRow}>
-        <View style={styles.missionTitleBlock}>
-          <Text style={styles.missionSubject}>
-            {isMainSubject(mission.subject) ? `⭐ ${mission.subject}` : mission.subject}
-          </Text>
-          <Text style={styles.missionTitle}>
-            {completed ? "✅ " : `${mission.icon} `}
-            {mission.title}
-          </Text>
-        </View>
-        <View style={styles.missionActionIcons}>
-          <Text style={styles.missionReward}>+{mission.xp} XP</Text>
-          {onEdit ? (
-            <Pressable onPress={() => onEdit(mission)} style={styles.iconButton}>
-              <MaterialCommunityIcons name="pencil-outline" size={16} color={HUNTER_COLORS.primaryText} />
-            </Pressable>
-          ) : null}
-          {onDelete && canDelete ? (
-            <Pressable onPress={() => onDelete(mission.id)} style={styles.iconButton}>
-              <MaterialCommunityIcons name="trash-can-outline" size={16} color={HUNTER_COLORS.danger} />
-            </Pressable>
-          ) : null}
-        </View>
+      <Text style={styles.questInfoBullet}>-</Text>
+      
+      <View style={[styles.questInfoSubject, { backgroundColor: mission.accentColor }]}>
+        <Text style={styles.questInfoSubjectText}>
+          {isMainSubject(mission.subject) ? `${mission.subject} ⭐` : mission.subject}
+        </Text>
       </View>
-
-      <View style={styles.missionTrack}>
-        <View
-          style={[
-            styles.missionFill,
-            {
-              width: completed ? "100%" : "0%",
-              backgroundColor: completed ? HUNTER_COLORS.success : mission.accentColor,
-            },
-          ]}
-        />
-      </View>
-
-      <Pressable
-        disabled={completed}
-        onPress={() => onComplete(mission.id)}
-        style={({ pressed }) => [
-          styles.systemButton,
-          completed && styles.systemButtonDone,
-          pressed && styles.systemButtonPressed,
-        ]}
-      >
-        <Text style={styles.systemButtonText}>{completed ? "تمت المهمة" : "Mark Complete"}</Text>
-      </Pressable>
-    </View>
+      
+      <Text style={[styles.questInfoTitle, completed && styles.questInfoTitleDone]} numberOfLines={1}>
+        {mission.title}
+      </Text>
+      
+      <View style={{ flex: 1 }} />
+      
+      {onEdit && !completed && (
+        <Pressable onPress={() => onEdit(mission)} style={styles.questInfoEditBtn}>
+          <MaterialCommunityIcons name="pencil-outline" size={14} color="#00e5ff" />
+        </Pressable>
+      )}
+      
+      {onDelete && canDelete && !completed && (
+        <Pressable onPress={() => onDelete(mission.id)} style={styles.questInfoEditBtn}>
+          <MaterialCommunityIcons name="trash-can-outline" size={14} color="#ff3b30" />
+        </Pressable>
+      )}
+      
+      <Text style={[styles.questInfoStatus, completed ? styles.questInfoStatusDone : { color: '#00e5ff' }]}>
+        {completed ? "DONE" : `${mission.xp} XP`}
+      </Text>
+    </Pressable>
   );
-}
+});
 
 function WeeklyMissionCard({
   mission,
@@ -352,31 +351,40 @@ function MissionEditorModal({
   mission: HunterMission | null;
   visible: boolean;
   onClose: () => void;
-  onSave: (updates: { title: string; xp: number }) => void;
+  onSave: (updates: { title: string; xp: number; subject: string }) => void;
 }) {
   const [title, setTitle] = useState("");
   const [xp, setXP] = useState(60);
+  const [subject, setSubject] = useState("Maths");
 
   useEffect(() => {
     if (!mission) {
+      setSubject("Maths");
       return;
     }
     setTitle(mission.title);
     setXP(Math.max(40, Math.min(80, mission.xp)));
+    setSubject(mission.subject || "Maths");
   }, [mission]);
+
+  const subjectGroups = [
+    ["Maths", "Physics", "Science"],
+    ["Islamic", "HisGeo", "Philo"],
+    ["Arabic", "French", "English"],
+    ["General"],
+  ];
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Edit Mission</Text>
+            <Text style={styles.modalTitle}>📝 Mission Title</Text>
             <Pressable onPress={onClose} style={styles.iconButton}>
               <MaterialCommunityIcons name="close" size={18} color={HUNTER_COLORS.primaryText} />
             </Pressable>
           </View>
 
-          <Text style={styles.modalLabel}>Title</Text>
           <TextInput
             value={title}
             onChangeText={setTitle}
@@ -386,14 +394,45 @@ function MissionEditorModal({
             placeholderTextColor={HUNTER_COLORS.secondaryText}
           />
 
-          <XPSelector value={xp} onChange={setXP} />
+          <Text style={styles.modalLabel}>📚 Subject</Text>
+          <View style={{ gap: spacing.xs }}>
+            {subjectGroups.map((group, i) => (
+              <View key={i} style={{ flexDirection: "row", gap: spacing.xs }}>
+                {group.map((sub) => {
+                  const isMain = ["Maths", "Physics", "Science"].includes(sub);
+                  const isSelected = subject === sub;
+                  return (
+                    <Pressable
+                      key={sub}
+                      onPress={() => setSubject(sub)}
+                      style={[
+                        styles.subjectSelectBtn,
+                        isSelected && styles.subjectSelectBtnActive
+                      ]}
+                    >
+                      <Text style={[
+                        styles.subjectSelectText,
+                        isSelected && styles.subjectSelectTextActive
+                      ]}>
+                        {sub}{isMain ? "⭐" : ""}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+
+          <View style={{ marginTop: spacing.md }}>
+            <XPSelector value={xp} onChange={setXP} />
+          </View>
 
           <View style={styles.buttonRow}>
             <AppButton label="Cancel" variant="secondary" style={styles.modalAction} onPress={onClose} />
             <AppButton
               label="Save"
               style={styles.modalAction}
-              onPress={() => onSave({ title, xp })}
+              onPress={() => onSave({ title, xp, subject })}
             />
           </View>
         </View>
@@ -415,28 +454,49 @@ export function DailyMissionsPanel() {
   const completedCount = profile.dailyMissions.filter((mission) => mission.completedAt).length;
   const canAdd = profile.dailyMissions.length < 10;
   const canDelete = profile.dailyMissions.length > 5;
+  const [now, setNow] = useState(() => new Date());
+
+  const debouncedComplete = useMemo(
+    () => debounce((id: string) => void completeDailyMission(id), 300),
+    [completeDailyMission]
+  );
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  const endOfDay = useMemo(() => {
+    const d = new Date(now);
+    d.setHours(23, 59, 59, 999);
+    return d;
+  }, [now]);
+  
+  const remainingMs = Math.max(0, endOfDay.getTime() - now.getTime());
+  const h = Math.floor(remainingMs / (1000 * 60 * 60));
+  const m = Math.floor((remainingMs % (1000 * 60 * 60)) / (1000 * 60));
+  const s = Math.floor((remainingMs % (1000 * 60)) / 1000);
+  const timeString = `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 
   return (
     <SystemPanel>
-      <View style={styles.systemHeaderRow}>
-        <View>
-          <Text style={styles.systemEyebrow}>DAILY QUESTS V4</Text>
-          <Text style={styles.systemTitle}>System Missions</Text>
-        </View>
-        <View style={styles.counterBlock}>
-          <Text style={styles.clearanceCounter}>{completedCount}/{profile.dailyMissions.length}</Text>
-          <Text style={styles.capText}>
-            {formatXP(profile.dailyXPEarned)}/{formatXP(summary.dailyXPCap)} XP
-          </Text>
-        </View>
+      <View style={styles.questInfoHeader}>
+        <MaterialCommunityIcons name="information-variant" size={20} color="#00e5ff" style={styles.questInfoIcon} />
+        <Text style={styles.questInfoHeaderText}>QUEST INFO</Text>
       </View>
-
-      <View style={styles.missionList}>
+      
+      <View style={styles.questInfoDivider} />
+      
+      <Text style={styles.questInfoMainTitle}>DAILY QUEST — CLEAR THE GOALS</Text>
+      
+      <Text style={styles.questInfoSectionTitle}>GOALS</Text>
+      
+      <View style={styles.questInfoList}>
         {profile.dailyMissions.map((mission) => (
           <MissionCard
             key={mission.id}
             mission={mission}
-            onComplete={(missionId) => void completeDailyMission(missionId)}
+            onComplete={debouncedComplete}
             onEdit={setEditingMission}
             onDelete={(missionId) => void deleteDailyMission(missionId)}
             canDelete={canDelete}
@@ -453,18 +513,19 @@ export function DailyMissionsPanel() {
             styles.systemButtonPrimary,
             !canAdd && styles.systemButtonDone,
             pressed && styles.systemButtonPressed,
+            { marginTop: spacing.sm }
           ]}
         >
           <Text style={styles.systemButtonText}>Add Mission</Text>
         </Pressable>
       </View>
 
-      <View style={styles.penaltyWarning}>
-        <MaterialCommunityIcons name="alert-octagram-outline" size={18} color={HUNTER_COLORS.danger} />
-        <Text style={styles.penaltyText}>
-          Failure to complete daily quests will result in a Penalty!
-        </Text>
+      <View style={styles.penaltyWarningBox}>
+        <Text style={styles.penaltyWarningTitle}>⚠️ CAUTION! PENALTIES APPLY</Text>
+        <Text style={styles.penaltyWarningDesc}>IF QUEST REMAINS INCOMPLETE.</Text>
       </View>
+      
+      <Text style={styles.questInfoTimer}>⏱️ {timeString}</Text>
 
       <MissionEditorModal
         visible={Boolean(editingMission)}
@@ -484,7 +545,6 @@ export function DailyMissionsPanel() {
 export function WeeklyChallengesPanel() {
   const { profile, advanceWeeklyMission, completeWeeklyMission } = useHunter();
   const [now, setNow] = useState(() => new Date());
-  const pulseStyle = usePulse();
   const resetDate = useMemo(() => nextMondayResetDate(now), [now]);
   const countdown = formatCountdownToDate(resetDate, now);
 
@@ -496,16 +556,14 @@ export function WeeklyChallengesPanel() {
   return (
     <SystemPanel>
       <View style={styles.systemHeaderRow}>
-        <View>
-          <Text style={styles.systemEyebrow}>THE BRUTAL FOUR</Text>
-          <Text style={styles.systemTitle}>Weekly Challenges</Text>
+        <View style={{flexDirection: "row", alignItems: "center", gap: spacing.sm}}>
+          <Text style={styles.weeklyDungeonIcon}>⚔️</Text>
+          <Text style={styles.systemTitle}>WEEKLY DUNGEON RAID</Text>
         </View>
-        <Animated.View style={[styles.countdownBadge, pulseStyle]}>
-          <MaterialCommunityIcons name="timer-sand" size={16} color="#d69e2e" />
-          <Text style={styles.countdownText}>{countdown}</Text>
-        </Animated.View>
       </View>
-
+      <View style={styles.weeklyResetRow}>
+        <Text style={styles.weeklyResetText}>RESETS IN: {countdown} ⏱️</Text>
+      </View>
       <View style={styles.missionList}>
         {profile.weeklyMissions.map((mission) => (
           <WeeklyMissionCard
@@ -526,75 +584,60 @@ export function BossBattlePanel() {
   const pulseStyle = usePulse();
   const boss = profile.bossBattle;
   const gateOpen = isBossWindowOpen(profile, now);
-  const started = Boolean(boss.startedAt && boss.endsAt);
-  const remainingSeconds = boss.endsAt
-    ? Math.max(0, Math.round((new Date(boss.endsAt).getTime() - now.getTime()) / 1000))
+  const started = Boolean(boss.startedAt);
+  const startedAt = boss.startedAt ? new Date(boss.startedAt).getTime() : 0;
+  
+  const remainingSeconds = started
+    ? Math.max(0, boss.durationSeconds - Math.round((now.getTime() - startedAt) / 1000))
     : boss.durationSeconds;
-  const gateCountdown = gateOpen
-    ? formatCountdownToDate(new Date(boss.availableUntil), now)
-    : `Next gate: ${boss.availableFrom}`;
 
   useEffect(() => {
     const intervalId = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(intervalId);
   }, []);
 
-  useEffect(() => {
-    if (started && remainingSeconds <= 0 && !boss.defeated && gateOpen) {
-      void defeatBoss();
-    }
-  }, [boss.defeated, defeatBoss, gateOpen, remainingSeconds, started]);
-
   return (
-    <SystemPanel style={styles.bossPanel}>
+    <SystemPanel style={[styles.bossPanel, { alignItems: 'center' }]}>
       <Animated.View style={[styles.redGateAura, pulseStyle]} />
-      <View style={styles.systemHeaderRow}>
-        <View>
-          <Text style={[styles.systemEyebrow, styles.redGateEyebrow]}>RED GATE</Text>
-          <Text style={styles.systemTitle}>Weekly Boss Battle</Text>
-        </View>
-        <MaterialCommunityIcons name="skull-outline" size={26} color={HUNTER_COLORS.danger} />
+      
+      <Text style={styles.redGateEyebrow}>🔴 RED GATE OPENED</Text>
+      <Text style={styles.bossName}>{boss.name}</Text>
+      
+      <View style={styles.bossDetailsBox}>
+        <Text style={styles.bossDetailText}>MISSION: {boss.subject}</Text>
+        <Text style={styles.bossDetailText}>REWARD: {boss.rewardXP} ⚡</Text>
+        <Text style={styles.bossPenaltyText}>PENALTY IF FAILED: -150 XP</Text>
       </View>
+      
+      <Text style={styles.bossTimer}>⏱️  {formatBossTimer(remainingSeconds)}</Text>
 
-      <View style={styles.bossBody}>
-        <Text style={styles.bossName}>{boss.name}</Text>
-        <Text style={styles.bossDescription}>
-          {boss.subject} Real Exam Simulation · +{boss.rewardXP} XP × equipment multiplier
-        </Text>
-        <View style={styles.bossMetaRow}>
-          <Text style={styles.bossMeta}>{gateOpen ? "Gate open" : "Gate sealed"}</Text>
-          <Text style={styles.bossMeta}>{gateCountdown}</Text>
-        </View>
-        {started ? (
-          <Text style={styles.bossTimer}>{formatBossTimer(remainingSeconds)}</Text>
-        ) : (
-          <Text style={styles.bossTimer}>{formatBossTimer(boss.durationSeconds)}</Text>
+      <View style={styles.bossActionRow}>
+        {!started && gateOpen && !boss.defeated && (
+           <Pressable
+             onPress={() => void startBossBattle()}
+             style={({ pressed }) => [styles.bossEnterBtn, pressed && {opacity: 0.8}]}
+           >
+             <Text style={styles.bossEnterBtnText}>ENTER GATE</Text>
+           </Pressable>
         )}
-      </View>
-
-      <View style={styles.buttonRow}>
+        {(started || !gateOpen || boss.defeated) && (
+           <Pressable
+             disabled={!gateOpen || boss.defeated || !started || remainingSeconds <= 0}
+             onPress={() => void defeatBoss()}
+             style={({ pressed }) => [
+               styles.bossEnterBtn, 
+               (!gateOpen || boss.defeated || !started || remainingSeconds <= 0) && {opacity: 0.5},
+               pressed && {opacity: 0.8}
+             ]}
+           >
+             <Text style={styles.bossEnterBtnText}>{boss.defeated ? "BOSS SLAIN" : "DEFEAT BOSS"}</Text>
+           </Pressable>
+        )}
         <Pressable
-          disabled={!gateOpen || boss.defeated || started}
-          onPress={() => void startBossBattle()}
-          style={({ pressed }) => [
-            styles.bossButton,
-            (!gateOpen || boss.defeated || started) && styles.systemButtonDone,
-            pressed && styles.systemButtonPressed,
-          ]}
+          style={styles.bossRetreatBtn}
+          onPress={() => { /* retreat logic */ }}
         >
-          <Text style={styles.bossButtonText}>Enter Red Gate</Text>
-        </Pressable>
-        <Pressable
-          disabled={!gateOpen || boss.defeated || !started}
-          onPress={() => void defeatBoss()}
-          style={({ pressed }) => [
-            styles.bossButton,
-            styles.bossButtonDanger,
-            (!gateOpen || boss.defeated || !started) && styles.systemButtonDone,
-            pressed && styles.systemButtonPressed,
-          ]}
-        >
-          <Text style={styles.bossButtonText}>{boss.defeated ? "Boss Slain" : "Defeat Boss"}</Text>
+          <Text style={styles.bossRetreatBtnText}>RETREAT ❌</Text>
         </Pressable>
       </View>
     </SystemPanel>
@@ -822,7 +865,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.md,
     shadowColor: "#00e5ff",
-    shadowOpacity: Platform.OS === "ios" ? 0.9 : 0,
+    shadowOpacity: 0.9,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 0 },
     elevation: 15,
@@ -1107,9 +1150,9 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   bossPanel: {
-    borderColor: "#00e5ff",
-    shadowColor: "#00e5ff",
-    shadowOpacity: Platform.OS === "ios" ? 0.9 : 0,
+    borderColor: "#ff3b30",
+    shadowColor: "#ff3b30",
+    shadowOpacity: 0.9,
     shadowRadius: 12,
     elevation: 15,
   },
@@ -1460,5 +1503,214 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "right",
     writingDirection: "rtl",
+  },
+  questInfoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+  },
+  questInfoIcon: {
+    borderWidth: 1,
+    borderColor: "#00e5ff",
+    borderRadius: 10,
+    padding: 2,
+  },
+  questInfoHeaderText: {
+    color: "#00e5ff",
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 2,
+    fontFamily: Fonts.mono,
+  },
+  questInfoDivider: {
+    height: 1,
+    backgroundColor: "rgba(0, 229, 255, 0.3)",
+    marginVertical: spacing.xs,
+  },
+  questInfoMainTitle: {
+    color: "#c8d4ff",
+    fontSize: 16,
+    fontWeight: "900",
+    fontFamily: Fonts.mono,
+    textAlign: "center",
+    letterSpacing: 1,
+  },
+  questInfoSectionTitle: {
+    color: "#30d158",
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 2,
+    fontFamily: Fonts.mono,
+    marginTop: spacing.sm,
+  },
+  questInfoList: {
+    gap: spacing.sm,
+    marginVertical: spacing.xs,
+  },
+  questInfoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  questInfoRowDone: {
+    opacity: 0.5,
+  },
+  questInfoBullet: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  questInfoSubject: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  questInfoSubjectText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
+  questInfoTitle: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 14,
+    fontWeight: "500",
+    flex: 1,
+    fontFamily: Fonts.sans,
+  },
+  questInfoTitleDone: {
+    textDecorationLine: "line-through",
+  },
+  questInfoEditBtn: {
+    padding: 4,
+  },
+  questInfoStatus: {
+    fontSize: 16,
+    fontWeight: "bold",
+    fontFamily: Fonts.mono,
+  },
+  questInfoStatusDone: {
+    color: "#30d158",
+  },
+  penaltyWarningBox: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  penaltyWarningTitle: {
+    color: "#ff3b30",
+    fontSize: 14,
+    fontWeight: "bold",
+    fontFamily: Fonts.mono,
+    letterSpacing: 1.5,
+    textAlign: "center",
+  },
+  penaltyWarningDesc: {
+    color: "#ff3b30",
+    fontSize: 13,
+    fontWeight: "bold",
+    fontFamily: Fonts.mono,
+    letterSpacing: 1.5,
+    textAlign: "center",
+    marginTop: 4,
+  },
+  questInfoTimer: {
+    color: "#c8d4ff",
+    fontSize: 24,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: spacing.sm,
+    fontFamily: Fonts.mono,
+  },
+  subjectSelectBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: HUNTER_COLORS.border,
+    backgroundColor: HUNTER_COLORS.background,
+    flex: 1,
+    alignItems: "center",
+  },
+  subjectSelectBtnActive: {
+    borderColor: HUNTER_COLORS.accent,
+    backgroundColor: "rgba(74, 108, 247, 0.15)",
+  },
+  subjectSelectText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  subjectSelectTextActive: {
+    color: HUNTER_COLORS.primaryText,
+  },
+  weeklyDungeonIcon: {
+    fontSize: 18,
+  },
+  weeklyResetRow: {
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+  },
+  weeklyResetText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontFamily: Fonts.mono,
+    fontSize: 12,
+    letterSpacing: 1,
+  },
+  bossDetailsBox: {
+    backgroundColor: "rgba(255,59,48,0.1)",
+    padding: spacing.md,
+    borderRadius: 8,
+    marginVertical: spacing.md,
+    gap: spacing.sm,
+    width: "100%",
+  },
+  bossDetailText: {
+    color: "#c8d4ff",
+    fontFamily: Fonts.sans,
+    fontSize: 14,
+    fontWeight: "500",
+  },
+  bossPenaltyText: {
+    color: "#ff3b30",
+    fontFamily: Fonts.mono,
+    fontSize: 14,
+    fontWeight: "bold",
+  },
+  bossActionRow: {
+    flexDirection: "row",
+    gap: spacing.md,
+    marginTop: spacing.md,
+    width: "100%",
+  },
+  bossEnterBtn: {
+    flex: 1,
+    backgroundColor: "#ff3b30",
+    paddingVertical: 12,
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  bossEnterBtnText: {
+    color: "#ffffff",
+    fontFamily: Fonts.mono,
+    fontWeight: "bold",
+    fontSize: 14,
+  },
+  bossRetreatBtn: {
+    flex: 1,
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: HUNTER_COLORS.secondaryText,
+    paddingVertical: 12,
+    alignItems: "center",
+    borderRadius: 8,
+  },
+  bossRetreatBtnText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontFamily: Fonts.mono,
+    fontWeight: "bold",
+    fontSize: 14,
   },
 });

@@ -11,8 +11,10 @@ import React, {
 } from "react";
 import {
   Animated,
+  AppState,
   Easing,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -52,6 +54,7 @@ import {
   type HunterRank,
   type RankState,
 } from "@/lib/hunter-system";
+import { Fonts } from "@/lib/_core/theme";
 
 type XPBurst = {
   id: string;
@@ -532,7 +535,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       return undefined;
     }
 
-    const intervalId = setInterval(() => {
+    const checkState = () => {
       const before = profileRef.current;
       const normalized = finalizeProfile(before, new Date()).profile;
       if (JSON.stringify(normalized) !== JSON.stringify(before)) {
@@ -540,9 +543,19 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         setProfile(normalized);
         emitProfileEvents(before, normalized, 0, "SYSTEM");
       }
-    }, 60000);
+    };
 
-    return () => clearInterval(intervalId);
+    const intervalId = setInterval(checkState, 60000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        checkState();
+      }
+    });
+
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+    };
   }, [emitProfileEvents, isReady]);
 
   useEffect(() => {
@@ -1176,19 +1189,51 @@ function UnlockOverlay({ burst, onDone }: { burst: UnlockBurst; onDone: () => vo
   );
 }
 
+function TypewriterText({ text, style, delay = 0 }: { text: string; style?: any; delay?: number }) {
+  const [displayedText, setDisplayedText] = useState("");
+
+  useEffect(() => {
+    let timeoutId: ReturnType<typeof setTimeout>;
+    let intervalId: ReturnType<typeof setInterval>;
+
+    timeoutId = setTimeout(() => {
+      let i = 0;
+      intervalId = setInterval(() => {
+        setDisplayedText((prev) => text.slice(0, prev.length + 1));
+        i++;
+        if (i >= text.length) {
+          clearInterval(intervalId);
+        }
+      }, 30);
+    }, delay);
+
+    return () => {
+      clearTimeout(timeoutId);
+      clearInterval(intervalId);
+    };
+  }, [text, delay]);
+
+  return <Text style={style}>{displayedText}</Text>;
+}
+
 function PenaltyOverlay({ burst, onDone }: { burst: PenaltyBurst; onDone: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const shake = useRef(new Animated.Value(0)).current;
   const record = burst.record;
   const rankDropped = compareRanks(record.rankAfter, record.rankBefore) < 0;
 
+  const [canDismiss, setCanDismiss] = useState(false);
+
+  useEffect(() => {
+    const minTime = setTimeout(() => {
+      setCanDismiss(true);
+    }, 3000);
+    return () => clearTimeout(minTime);
+  }, []);
+
   useEffect(() => {
     Animated.parallel([
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
-        Animated.delay(3000),
-        Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-      ]),
+      Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: true }),
       Animated.sequence(
         Array.from({ length: 8 }, (_, index) =>
           Animated.timing(shake, {
@@ -1198,12 +1243,17 @@ function PenaltyOverlay({ burst, onDone }: { burst: PenaltyBurst; onDone: () => 
           }),
         ),
       ),
-    ]).start(({ finished }) => {
+    ]).start();
+  }, [opacity, shake]);
+
+  const handleDismiss = () => {
+    if (!canDismiss) return;
+    Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(({ finished }) => {
       if (finished) {
         onDone();
       }
     });
-  }, [onDone, opacity, shake]);
+  };
 
   const translateX = shake.interpolate({
     inputRange: [-1, 1],
@@ -1211,18 +1261,25 @@ function PenaltyOverlay({ burst, onDone }: { burst: PenaltyBurst; onDone: () => 
   });
 
   return (
-    <Animated.View style={[styles.penaltyOverlay, { opacity, transform: [{ translateX }] }]}>
-      <Text style={styles.penaltyEyebrow}>SYSTEM ALERT</Text>
-      <Text style={styles.penaltyTitle}>⚠️ النظام غير راضٍ عنك أيها الصياد</Text>
-      <Text style={styles.penaltyLine}>The weak do not deserve SSS Rank.</Text>
-      <Text style={styles.penaltyLine}>لقد فشلت في إتمام مهامك اليومية</Text>
-      <Text style={styles.penaltyResult}>
-        {record.skippedByArmor
-          ? "درع الظل امتص العقوبة هذا الأسبوع"
-          : `العقوبة: -${record.xpDeducted} XP | Streak: 0 | تحذير رتبة ⬇️`}
-      </Text>
-      {rankDropped ? <Text style={styles.rankDownText}>RANK DOWN ⬇️</Text> : null}
-    </Animated.View>
+    <Pressable style={StyleSheet.absoluteFillObject} onPress={handleDismiss} disabled={!canDismiss}>
+      <Animated.View style={[styles.penaltyOverlay, { opacity, transform: [{ translateX }] }]}>
+        <TypewriterText style={styles.penaltyEyebrow} text="⚠️ SYSTEM ALERT" delay={100} />
+        <TypewriterText style={styles.penaltyTitle} text="النظام غير راضٍ عنك أيها الصياد" delay={600} />
+        <TypewriterText style={styles.penaltyLine} text="لقد فشلت في إتمام مهامك اليومية" delay={1400} />
+        <TypewriterText style={styles.penaltyLine} text="الضعفاء لا يستحقون الـ SSS Rank" delay={2200} />
+        
+        {canDismiss && (
+          <Animated.View style={{ opacity: 1 }}>
+            <Text style={styles.penaltyResult}>
+              {record.skippedByArmor
+                ? "درع الظل امتص العقوبة هذا الأسبوع"
+                : `PENALTY: -${record.xpDeducted} XP | STREAK: 0`}
+            </Text>
+            {rankDropped ? <Text style={styles.rankDownText}>CAUTION: RANK DOWN RISK ⬇️</Text> : <Text style={styles.rankDownText}>CAUTION: RANK DOWN RISK ⬇️</Text>}
+          </Animated.View>
+        )}
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -1366,7 +1423,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 3,
     textTransform: "uppercase",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: Fonts.mono,
   },
   penaltyTitle: {
     color: "#fecaca",
@@ -1374,28 +1431,27 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     textAlign: "center",
     writingDirection: "rtl",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: Fonts.mono,
   },
   penaltyLine: {
     color: "#fca5a5",
     fontSize: 17,
     fontWeight: "800",
     textAlign: "center",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: Fonts.mono,
   },
   penaltyResult: {
     color: "#ffffff",
     fontSize: 16,
     fontWeight: "900",
     textAlign: "center",
-    writingDirection: "rtl",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: Fonts.mono,
   },
   rankDownText: {
     color: "#ff3b30",
-    fontSize: 32,
+    fontSize: 20,
     fontWeight: "900",
     textAlign: "center",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: Fonts.mono,
   },
 });
