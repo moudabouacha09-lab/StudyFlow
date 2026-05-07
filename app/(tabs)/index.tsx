@@ -93,7 +93,8 @@ export default function HomeScreen() {
   const today = new Date();
   const todayStart = new Date(today);
   todayStart.setHours(0, 0, 0, 0);
-  const quoteOfTheDay = MOTIVATIONAL_QUOTES[getDayOfYear(todayStart) % MOTIVATIONAL_QUOTES.length];
+  const quotePool = DAILY_QUOTES.length > 0 ? DAILY_QUOTES : MOTIVATIONAL_QUOTES;
+  const quoteOfTheDay = quotePool[getDayOfYear(todayStart) % quotePool.length];
   const resolvedExamDate = new Date(`${DEFAULT_BAC_EXAM_DATE}T00:00:00`);
   resolvedExamDate.setHours(0, 0, 0, 0);
   const daysRemaining = Math.ceil((resolvedExamDate.getTime() - todayStart.getTime()) / 86400000);
@@ -109,11 +110,6 @@ export default function HomeScreen() {
       : daysRemaining >= 7
         ? "rgba(255, 214, 10, 0.12)"
         : "rgba(255, 59, 48, 0.12)";
-  const countdownMessage =
-    daysRemaining === 0
-      ? "اليوم هو اليوم! أنت جاهز 💪"
-      : `باقي ${Math.max(daysRemaining, 0)} يوم على الباكالوريا 🎓`;
-  const streakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
   const planningProgressColor =
     planningOverview.completionPercentage > 70
       ? premiumColors.green

@@ -50,6 +50,7 @@ export type HunterMission = {
   title: string;
   subject: string;
   xp: number;
+  coins: number;
   completedAt: string | null;
   xpAwarded: boolean;
   editable: boolean;
@@ -120,6 +121,7 @@ export type HunterStats = {
 export type HunterProfile = {
   rank: HunterRank;
   totalXP: number;
+  coins: number;
   currentLevelXP: number;
   streak: number;
   lastStudyDate: string | null;
@@ -173,6 +175,7 @@ export type EquipmentDefinition = {
   name: string;
   type: HunterEquipmentType;
   unlockedAt: number;
+  cost: number;
   bonus: string;
   multiplier?: number;
   description: string;
@@ -188,6 +191,7 @@ export type AchievementDefinition = {
 export const HUNTER_PROFILE_STORAGE_KEY = "hunterProfile";
 export const BASE_DAILY_XP_CAP = 500;
 export const ACHIEVEMENT_XP_REWARD = 50;
+export const DAILY_MISSION_COUNT = 3;
 
 const DAY_IN_MS = 86400000;
 
@@ -212,15 +216,8 @@ export function isMainSubject(subject: string): boolean {
 export function validateDailyMissions(
   missions: HunterMission[],
 ): { valid: boolean; error: string | null } {
-  if (missions.length < 5) {
-    return { valid: false, error: "يجب أن يكون لديك 5 مهام على الأقل" };
-  }
-  const mainSubjects = ['Maths', 'Physics', 'Science'];
-  const mainCount = missions.filter(m =>
-    mainSubjects.some(s => m.subject.toLowerCase().includes(s.toLowerCase()))
-  ).length;
-  if (mainCount < 2) {
-    return { valid: false, error: "يجب بقاء مهمتين من (رياضيات/فيزياء/علوم)" };
+  if (missions.length < DAILY_MISSION_COUNT) {
+    return { valid: false, error: "يجب أن يكون لديك 3 مهام على الأقل | At least 3 tasks required" };
   }
   return { valid: true, error: null };
 }
@@ -315,6 +312,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🗡️ السيف الخشبي",
     type: "weapon",
     unlockedAt: 500,
+    cost: 300,
     bonus: "+5% XP on all missions",
     multiplier: 1.05,
     description: "سلاح المبتدئ — بداية كل أسطورة",
@@ -324,6 +322,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "⚔️ نصل الحديد",
     type: "weapon",
     unlockedAt: 2000,
+    cost: 1000,
     bonus: "+10% XP on all missions",
     multiplier: 1.1,
     description: "سلاح الصياد المتمرس",
@@ -333,6 +332,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🌑 خنجر الظل",
     type: "weapon",
     unlockedAt: 5000,
+    cost: 1500,
     bonus: "+15% XP on missions + boss fights",
     multiplier: 1.15,
     description: "سلاح من عالم الظلام",
@@ -342,6 +342,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "👑 سيف الحاكم",
     type: "weapon",
     unlockedAt: 10000,
+    cost: 2500,
     bonus: "+25% XP on everything",
     multiplier: 1.25,
     description: "سلاح يستحقه فقط من وصل للقمة",
@@ -351,6 +352,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🗡️ سيف ملك الظلال",
     type: "weapon",
     unlockedAt: 14000,
+    cost: 3500,
     bonus: "+40% XP on everything",
     multiplier: 1.4,
     description: "لا يملكه إلا Shadow Monarch واحد",
@@ -360,6 +362,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🧥 معطف الصياد",
     type: "armor",
     unlockedAt: 1000,
+    cost: 800,
     bonus: "Penalty XP reduced by 20%",
     description: "يقلل من ألم العقوبة",
   },
@@ -368,6 +371,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🛡️ درع الظل",
     type: "armor",
     unlockedAt: 6000,
+    cost: 2000,
     bonus: "One free penalty skip per week",
     description: "يحميك من عقوبة واحدة أسبوعياً",
   },
@@ -376,6 +380,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "👘 رداء الملك",
     type: "armor",
     unlockedAt: 12000,
+    cost: 3000,
     bonus: "+50 XP bonus on full clearance days",
     description: "رداء لا يُرى إلا على الملوك",
   },
@@ -384,6 +389,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "⌚ ساعة النظام",
     type: "artifact",
     unlockedAt: 1500,
+    cost: 1000,
     bonus: "+10 XP for every study session before 6 AM",
     description: "يكافئ أبناء الفجر",
   },
@@ -392,6 +398,7 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     name: "🧪 إكسير التركيز",
     type: "artifact",
     unlockedAt: 8000,
+    cost: 500,
     bonus: "Double XP on boss fights",
     description: "يضاعف قوتك في المعارك الكبرى",
   },
@@ -695,6 +702,15 @@ function getMissionAccent(event: HunterMissionEvent) {
   return "#6c63ff";
 }
 
+export function getMissionMetaForSubject(subject: string) {
+  const event = getMissionEventForSubject(subject);
+  return {
+    event,
+    icon: getMissionIcon(subject, event),
+    accentColor: getMissionAccent(event),
+  };
+}
+
 function getDefaultMissionTitle(subject: string, event: HunterMissionEvent) {
   if (event === "maths") {
     return "حل موضوع رياضيات باك كامل أو 5 تمارين";
@@ -733,7 +749,8 @@ function createDailyMission(
     kind: "daily",
     title: title?.trim() || getDefaultMissionTitle(subject, event),
     subject,
-    xp: clamp(Math.round(xp), 40, 80),
+    xp: clamp(Math.round(xp), 40, 300),
+    coins: 20,
     completedAt: null,
     xpAwarded: false,
     editable: true,
@@ -746,25 +763,30 @@ function createDailyMission(
   };
 }
 
-export function createDefaultDailyMissions(dateKey: string): HunterMission[] {
-  const day = getDayOfWeek(dateKey);
-  const humanities = HUMANITIES_ROTATION[(day + 6) % 7];
-  const language = LANGUAGE_ROTATION[(day + 6) % 7];
+export function createDefaultDailyMissions(dateKey: string, rankXP: number = 0): HunterMission[] {
+  const rank = getRankState(rankXP).rank;
+  const isHighRank = ["A", "S", "SS", "SSS"].includes(rank);
+  const xpScale = isHighRank ? 150 : 80;
+  const coinScale = isHighRank ? 30 : 20;
 
   return [
-    createDailyMission(dateKey, 0, "Maths", 80, "auto"),
-    createDailyMission(dateKey, 1, "Physics", 80, "auto"),
-    createDailyMission(dateKey, 2, "Science", 80, "auto"),
-    createDailyMission(dateKey, 3, humanities, 60, "auto"),
-    createDailyMission(dateKey, 4, language, 60, "auto"),
     {
-      ...createDailyMission(dateKey, 5, "Any", 70, "auto", undefined, "ادرس 4 ساعات متواصلة اليوم"),
+      ...createDailyMission(dateKey, 0, "Any", xpScale, "auto", undefined, "التحمل: ادرس ساعتين | Endurance: Study 2 Hours"),
+      coins: coinScale,
       event: "hours",
       icon: "⏱️",
       accentColor: getMissionAccent("hours"),
     },
     {
-      ...createDailyMission(dateKey, 6, "Bonus", 70, "auto", undefined, "ابدأ الدراسة قبل 06:00 صباحاً"),
+      ...createDailyMission(dateKey, 1, "Any", xpScale + 20, "auto", undefined, "الكثافة: 3 بومودورو متواصلة | Intensity: 3 Unbroken Pomodoros"),
+      coins: coinScale + 5,
+      event: "physics",
+      icon: "⚡",
+      accentColor: getMissionAccent("physics"),
+    },
+    {
+      ...createDailyMission(dateKey, 2, "Bonus", xpScale - 10, "auto", undefined, "الانضباط: ابدأ قبل 8 صباحاً | Discipline: Start Before 8 AM"),
+      coins: Math.max(0, coinScale - 5),
       event: "early",
       icon: "🌙",
       accentColor: getMissionAccent("early"),
@@ -790,7 +812,7 @@ export function createPlanningDailyMissions(dateKey: string, tasks: PlanningTask
   const sortedTasks = [...tasks]
     .filter((task) => task.date === dateKey)
     .sort((left, right) => left.startTime.localeCompare(right.startTime))
-    .slice(0, 10);
+    .slice(0, DAILY_MISSION_COUNT);
 
   if (sortedTasks.length === 0) {
     return createDefaultDailyMissions(dateKey);
@@ -802,17 +824,23 @@ export function createPlanningDailyMissions(dateKey: string, tasks: PlanningTask
       dateKey,
       index,
       subject,
-      index < 5 ? 70 : 50,
+      index < DAILY_MISSION_COUNT ? 70 : 50,
       "planning",
       task.id,
       task.title,
     );
   });
 
-  while (planningMissions.length < 5) {
+  while (planningMissions.length < DAILY_MISSION_COUNT) {
     const index = planningMissions.length;
     planningMissions.push(
-      createDailyMission(dateKey, index, fallbackSubjects[index % fallbackSubjects.length], index < 3 ? 80 : 60, "auto"),
+      createDailyMission(
+        dateKey,
+        index,
+        fallbackSubjects[index % fallbackSubjects.length],
+        index < DAILY_MISSION_COUNT ? 80 : 60,
+        "auto",
+      ),
     );
   }
 
@@ -922,6 +950,7 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
   return {
     rank: rankState.rank,
     totalXP: 0,
+    coins: 0,
     currentLevelXP: rankState.currentLevelXP,
     streak: 0,
     lastStudyDate: null,
@@ -979,6 +1008,7 @@ function sanitizeMission(rawMission: unknown, fallback: HunterMission): HunterMi
     title: asString(mission.title, fallback.title),
     subject,
     xp: clamp(Math.round(xp), 40, 1500),
+    coins: Math.max(0, asNumber(mission.coins, 20)),
     completedAt: asString(mission.completedAt) || null,
     xpAwarded: asBoolean(mission.xpAwarded, asBoolean(mission.completed, false)),
     editable: asBoolean(mission.editable, fallback.editable),
@@ -989,6 +1019,19 @@ function sanitizeMission(rawMission: unknown, fallback: HunterMission): HunterMi
     sourceTaskId: asString(mission.sourceTaskId) || null,
     userEdited: asBoolean(mission.userEdited, false),
   };
+}
+
+function normalizeDailyMissionSet(
+  missions: HunterMission[],
+  fallbackMissions: HunterMission[],
+): HunterMission[] {
+  const nextMissions = missions.slice(0, DAILY_MISSION_COUNT);
+
+  while (nextMissions.length < DAILY_MISSION_COUNT) {
+    nextMissions.push(fallbackMissions[nextMissions.length]);
+  }
+
+  return nextMissions;
 }
 
 function sanitizeWeeklyMission(rawMission: unknown, fallback: HunterWeeklyMission): HunterWeeklyMission {
@@ -1122,6 +1165,7 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
   return normalizeHunterProfileForDate({
     rank: rankState.rank,
     totalXP,
+    coins: Math.max(0, asNumber(profile.coins, fallback.coins)),
     currentLevelXP: rankState.currentLevelXP,
     streak: Math.max(0, asNumber(profile.streak, fallback.streak)),
     lastStudyDate: asString(profile.lastStudyDate) || null,
@@ -1135,11 +1179,14 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
     equippedArmor: isEquipmentId(equippedArmor) ? equippedArmor : null,
     equippedArtifact: isEquipmentId(equippedArtifact) ? equippedArtifact : null,
     bossTrophies: asArray(profile.bossTrophies).map(sanitizeTrophy).filter(Boolean) as HunterBossTrophy[],
-    dailyMissions: asArray(profile.dailyMissions).length
-      ? asArray(profile.dailyMissions).map((mission, index) =>
-          sanitizeMission(mission, dailyFallback[index] ?? dailyFallback[dailyFallback.length - 1]),
-        )
-      : dailyFallback,
+    dailyMissions: normalizeDailyMissionSet(
+      asArray(profile.dailyMissions).length
+        ? asArray(profile.dailyMissions).map((mission, index) =>
+            sanitizeMission(mission, dailyFallback[index] ?? dailyFallback[dailyFallback.length - 1]),
+          )
+        : dailyFallback,
+      dailyFallback,
+    ),
     weeklyMissions: weeklyFallback.map((fallbackMission, index) =>
       sanitizeWeeklyMission(asArray(profile.weeklyMissions)[index], fallbackMission),
     ),
@@ -1170,13 +1217,19 @@ export function getUnlockedEquipmentIds(totalXP: number) {
   return HUNTER_EQUIPMENT.filter((equipment) => totalXP >= equipment.unlockedAt).map((equipment) => equipment.id);
 }
 
+function getActiveEquipmentIds(profile: HunterProfile): HunterEquipmentId[] {
+  return [profile.equippedWeapon, profile.equippedArmor, profile.equippedArtifact].filter(
+    (equipmentId): equipmentId is HunterEquipmentId => Boolean(equipmentId),
+  );
+}
+
 export function hasEquipment(profile: HunterProfile, equipmentId: HunterEquipmentId) {
-  return profile.unlockedEquipment.includes(equipmentId);
+  return getActiveEquipmentIds(profile).includes(equipmentId);
 }
 
 export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekly" | "boss" | "achievement") {
   let multiplier = 1;
-  profile.unlockedEquipment.forEach((equipmentId) => {
+  getActiveEquipmentIds(profile).forEach((equipmentId) => {
     const equipment = HUNTER_EQUIPMENT.find((item) => item.id === equipmentId);
     if (!equipment?.multiplier) {
       return;
@@ -1235,6 +1288,22 @@ export function deductHunterXP(profile: HunterProfile, amount: number) {
   };
 }
 
+export function addHunterCoins(profile: HunterProfile, amount: number): HunterProfile {
+  const safeAmount = Math.max(0, Math.floor(amount));
+  return {
+    ...profile,
+    coins: profile.coins + safeAmount,
+  };
+}
+
+export function deductHunterCoins(profile: HunterProfile, amount: number): HunterProfile {
+  const safeAmount = Math.max(0, Math.floor(amount));
+  return {
+    ...profile,
+    coins: Math.max(0, profile.coins - safeAmount),
+  };
+}
+
 export function updateHunterStreak(profile: HunterProfile, activityDate = new Date()) {
   const dateKey = toHunterDateKey(activityDate);
   const previousKey = profile.lastStudyDate;
@@ -1276,9 +1345,9 @@ function applyEquipmentUnlocks(profile: HunterProfile): HunterProfile {
   return {
     ...profile,
     unlockedEquipment: unlocked,
-    equippedWeapon: profile.equippedWeapon ?? latestByType("weapon"),
-    equippedArmor: profile.equippedArmor ?? latestByType("armor"),
-    equippedArtifact: profile.equippedArtifact ?? latestByType("artifact"),
+    equippedWeapon: latestByType("weapon"),
+    equippedArmor: latestByType("armor"),
+    equippedArtifact: latestByType("artifact"),
   };
 }
 

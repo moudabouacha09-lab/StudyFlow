@@ -37,6 +37,8 @@ type ChapterDraft = {
   lessons: LessonDraft[];
 };
 
+const EMPTY_SUBJECT_CHAPTERS: { id: string; name: string; lessons: { id: string; name: string }[] }[] = [];
+
 const createId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 
 const createLessonDraft = (name = ""): LessonDraft => ({
@@ -51,7 +53,7 @@ const createChapterDraft = (name = "", lessons: LessonDraft[] = []): ChapterDraf
 });
 
 const toDrafts = (
-  chapters: Array<{ id: string; name: string; lessons: Array<{ id: string; name: string }> }>,
+  chapters: { id: string; name: string; lessons: { id: string; name: string }[] }[],
 ): ChapterDraft[] =>
   chapters.map((chapter) => ({
     id: chapter.id,
@@ -84,7 +86,13 @@ export default function SubjectDetailScreen() {
   }, [params.subjectId]);
 
   const subject = getSubjectDetail(subjectId);
+  const hasSubject = subject !== null;
   const accentColor = getSubjectCardAccent(subject?.name ?? "Subject");
+  const subjectName = subject?.name ?? "";
+  const subjectCoefficient = subject?.coefficient ?? 1;
+  const subjectExamDate = subject?.examDate ?? "";
+  const subjectNotes = subject?.notes ?? "";
+  const subjectChapters = subject?.chapters ?? EMPTY_SUBJECT_CHAPTERS;
   const [name, setName] = useState("");
   const [coefficient, setCoefficient] = useState("1");
   const [examDate, setExamDate] = useState("");
@@ -107,28 +115,28 @@ export default function SubjectDetailScreen() {
   const stackCards = width < 390;
 
   useEffect(() => {
-    if (!subject) {
+    if (!hasSubject) {
       return;
     }
 
-    setName(subject.name);
-    setCoefficient(String(subject.coefficient));
-    setExamDate(subject.examDate ?? "");
-    setNotes(subject.notes ?? "");
-    setChapters(toDrafts(subject.chapters));
-  }, [subject?.id, subject?.updatedAt]);
+    setName(subjectName);
+    setCoefficient(String(subjectCoefficient));
+    setExamDate(subjectExamDate);
+    setNotes(subjectNotes);
+    setChapters(toDrafts(subjectChapters));
+  }, [hasSubject, subjectChapters, subjectCoefficient, subjectExamDate, subjectName, subjectNotes]);
 
   const resourceChapterChoices = useMemo(
     () =>
-      subject?.chapters.length
-        ? subject.chapters.map((chapter) => ({ id: chapter.id, name: chapter.name }))
+      subjectChapters.length
+        ? subjectChapters.map((chapter) => ({ id: chapter.id, name: chapter.name }))
         : [{ id: null, name: GENERAL_RESOURCE_FOLDER }],
-    [subject?.chapters, subject?.id, subject?.updatedAt],
+    [subjectChapters],
   );
 
   const resourceAssignmentChoices = useMemo(
-    () => buildChapterFolderChoices(subject?.chapters ?? [], { includeGeneral: true }),
-    [subject?.chapters, subject?.id, subject?.updatedAt],
+    () => buildChapterFolderChoices(subjectChapters, { includeGeneral: true }),
+    [subjectChapters],
   );
 
   useEffect(() => {

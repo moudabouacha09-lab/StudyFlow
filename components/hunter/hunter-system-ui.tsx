@@ -20,6 +20,7 @@ import { AppButton, AppSectionHeader } from "@/components/premium-ui";
 import { spacing } from "@/constants/premium-ui";
 import { Fonts } from "@/lib/_core/theme";
 import {
+  DAILY_MISSION_COUNT,
   HUNTER_ACHIEVEMENTS,
   HUNTER_COLORS,
   HUNTER_EQUIPMENT,
@@ -120,6 +121,7 @@ export const HunterRankCard = React.memo(function HunterRankCard({ compact = fal
   const { profile, summary } = useHunter();
   const rankState = summary.rankState;
   const definition = rankState.definition;
+  const pulseStyle = usePulse();
   const xpLabel =
     rankState.nextLevelXP == null
       ? `${formatXP(profile.totalXP)} XP / MAX`
@@ -139,28 +141,52 @@ export const HunterRankCard = React.memo(function HunterRankCard({ compact = fal
       </View>
 
       <View style={[styles.rankBody, compact && styles.rankBodyCompact]}>
-        <View
+        {/* Animated Rank Badge with Glow */}
+        <Animated.View
           style={[
             styles.rankBadge,
             {
               borderColor: definition.borderColor,
               shadowColor: definition.borderColor,
             },
+            pulseStyle,
           ]}
         >
           <Text style={[styles.rankLetter, { color: definition.badgeTextColor }]}>
             {rankState.rank}
           </Text>
           <Text style={styles.rankBadgeSub}>Rank</Text>
-        </View>
+        </Animated.View>
 
         <View style={styles.rankInfo}>
           <Text style={styles.rankTitle}>{rankState.title}</Text>
           <Text style={styles.rankXP}>{xpLabel}</Text>
           <HunterXPBar progressPercent={rankState.progressPercent} color={definition.borderColor} />
+
+          {/* Dual XP + Coin + Streak Stats Row */}
+          <View style={profileStyles.dualStatRow}>
+            <View style={profileStyles.statChip}>
+              <Text style={profileStyles.statChipIcon}>⚡</Text>
+              <Text style={profileStyles.statChipValue}>{formatXP(profile.totalXP)}</Text>
+              <Text style={profileStyles.statChipLabel}>XP</Text>
+            </View>
+            <View style={profileStyles.statDivider} />
+            <View style={profileStyles.statChip}>
+              <Text style={profileStyles.statChipIcon}>🪙</Text>
+              <Text style={[profileStyles.statChipValue, { color: '#f6c343' }]}>{formatXP(profile.coins)}</Text>
+              <Text style={profileStyles.statChipLabel}>SC</Text>
+            </View>
+            <View style={profileStyles.statDivider} />
+            <View style={profileStyles.statChip}>
+              <Text style={profileStyles.statChipIcon}>🔥</Text>
+              <Text style={[profileStyles.statChipValue, { color: '#ff6b35' }]}>{profile.streak}</Text>
+              <Text style={profileStyles.statChipLabel}>Streak</Text>
+            </View>
+          </View>
+
+          {/* Footer Row */}
           <View style={styles.rankFooterRow}>
-            <Text style={styles.rankFooterText}>Total XP {formatXP(profile.totalXP)}</Text>
-            <Text style={styles.rankFooterText}>Daily cap {formatXP(summary.dailyXPCap)} XP</Text>
+            <Text style={styles.rankFooterText}>Daily {formatXP(profile.dailyXPEarned)}/{formatXP(summary.dailyXPCap)} XP</Text>
             <Text style={styles.rankFooterText}>{summary.equipmentMultiplierLabel}</Text>
           </View>
         </View>
@@ -169,72 +195,10 @@ export const HunterRankCard = React.memo(function HunterRankCard({ compact = fal
   );
 });
 
-export const MissionCard = React.memo(function MissionCard({
-  mission,
-  onComplete,
-  onEdit,
-  onDelete,
-  canDelete,
-}: {
-  mission: HunterMission;
-  onComplete: (missionId: string) => void;
-  onEdit?: (mission: HunterMission) => void;
-  onDelete?: (missionId: string) => void;
-  canDelete?: boolean;
-}) {
-  const completed = Boolean(mission.completedAt);
-
-  return (
-    <Pressable
-      disabled={completed}
-      onPress={() => onComplete(mission.id)}
-      style={({ pressed }) => [
-        styles.questInfoRow,
-        completed && styles.questInfoRowDone,
-        pressed && !completed && { opacity: 0.7 },
-      ]}
-    >
-      <Text style={styles.questInfoBullet}>-</Text>
-      
-      <View style={[styles.questInfoSubject, { backgroundColor: mission.accentColor }]}>
-        <Text style={styles.questInfoSubjectText}>
-          {isMainSubject(mission.subject) ? `${mission.subject} ⭐` : mission.subject}
-        </Text>
-      </View>
-      
-      <Text style={[styles.questInfoTitle, completed && styles.questInfoTitleDone]} numberOfLines={1}>
-        {mission.title}
-      </Text>
-      
-      <View style={{ flex: 1 }} />
-      
-      {onEdit && !completed && (
-        <Pressable onPress={() => onEdit(mission)} style={styles.questInfoEditBtn}>
-          <MaterialCommunityIcons name="pencil-outline" size={14} color="#00e5ff" />
-        </Pressable>
-      )}
-      
-      {onDelete && canDelete && !completed && (
-        <Pressable onPress={() => onDelete(mission.id)} style={styles.questInfoEditBtn}>
-          <MaterialCommunityIcons name="trash-can-outline" size={14} color="#ff3b30" />
-        </Pressable>
-      )}
-      
-      <Text style={[styles.questInfoStatus, completed ? styles.questInfoStatusDone : { color: '#00e5ff' }]}>
-        {completed ? "DONE" : `${mission.xp} XP`}
-      </Text>
-    </Pressable>
-  );
-});
-
 function WeeklyMissionCard({
   mission,
-  onComplete,
-  onAdvance,
 }: {
   mission: HunterWeeklyMission;
-  onComplete: (missionId: string) => void;
-  onAdvance: (missionId: string) => void;
 }) {
   const completed = Boolean(mission.completedAt);
   const progressPercent = mission.target > 0 ? (mission.progress / mission.target) * 100 : 0;
@@ -273,28 +237,6 @@ function WeeklyMissionCard({
             ]}
           />
         </View>
-      </View>
-
-      <View style={styles.buttonRow}>
-        <Pressable
-          disabled={completed}
-          onPress={() => onAdvance(mission.id)}
-          style={({ pressed }) => [styles.systemButton, pressed && styles.systemButtonPressed]}
-        >
-          <Text style={styles.systemButtonText}>+1</Text>
-        </Pressable>
-        <Pressable
-          disabled={completed}
-          onPress={() => onComplete(mission.id)}
-          style={({ pressed }) => [
-            styles.systemButton,
-            styles.systemButtonPrimary,
-            completed && styles.systemButtonDone,
-            pressed && styles.systemButtonPressed,
-          ]}
-        >
-          <Text style={styles.systemButtonText}>{completed ? "Claimed" : "Complete"}</Text>
-        </Pressable>
       </View>
     </View>
   );
@@ -441,20 +383,152 @@ function MissionEditorModal({
   );
 }
 
+export const MissionCard = React.memo(function MissionCard({
+  mission,
+  onComplete,
+  onEdit,
+  onDelete,
+  canDelete,
+}: {
+  mission: HunterMission;
+  onComplete: (missionId: string) => void;
+  onEdit?: (mission: HunterMission) => void;
+  onDelete?: (missionId: string) => void;
+  canDelete?: boolean;
+}) {
+  const completed = Boolean(mission.completedAt);
+  const strikeAnim = useRef(new Animated.Value(completed ? 1 : 0)).current;
+  const glowAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (completed) {
+      Animated.sequence([
+        Animated.timing(glowAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
+        Animated.timing(glowAnim, { toValue: 0, duration: 600, useNativeDriver: true }),
+      ]).start();
+      Animated.timing(strikeAnim, { toValue: 1, duration: 350, useNativeDriver: false }).start();
+    }
+  }, [completed, glowAnim, strikeAnim]);
+
+  const strikeWidth = strikeAnim.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] });
+
+  // Difficulty glow color based on mission event
+  const glowColor =
+    mission.event === "hours"
+      ? "rgba(74, 108, 247, 0.35)"    // Blue — Endurance
+      : mission.event === "physics"
+        ? "rgba(255, 107, 53, 0.35)"   // Orange — Intensity
+        : "rgba(48, 209, 88, 0.35)";   // Green — Discipline
+
+  return (
+    <Pressable
+      disabled={completed}
+      onPress={() => onComplete(mission.id)}
+      style={({ pressed }) => [
+        missionStyles.card,
+        { borderLeftColor: mission.accentColor, shadowColor: mission.accentColor },
+        completed && missionStyles.cardDone,
+        pressed && !completed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
+      ]}
+    >
+      {/* Difficulty glow overlay */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          missionStyles.glowOverlay,
+          {
+            backgroundColor: glowColor,
+            opacity: completed ? glowAnim : 0.15,
+          },
+        ]}
+      />
+
+      {/* Top Row: Icon + Category Badge */}
+      <View style={missionStyles.topRow}>
+        <View style={missionStyles.categoryRow}>
+          <Text style={missionStyles.icon}>{completed ? "✅" : mission.icon}</Text>
+          <View style={[missionStyles.categoryBadge, { backgroundColor: mission.accentColor }]}>
+            <Text style={missionStyles.categoryText}>
+              {isMainSubject(mission.subject) ? `${mission.subject} ⭐` : mission.subject}
+            </Text>
+          </View>
+        </View>
+
+        {/* Action buttons */}
+        <View style={missionStyles.actionRow}>
+          {onEdit && !completed && (
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                onEdit(mission);
+              }}
+              style={missionStyles.actionBtn}
+            >
+              <MaterialCommunityIcons name="pencil-outline" size={14} color="#00e5ff" />
+            </Pressable>
+          )}
+          {onDelete && canDelete && !completed && (
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                onDelete(mission.id);
+              }}
+              style={missionStyles.actionBtn}
+            >
+              <MaterialCommunityIcons name="trash-can-outline" size={14} color="#ff3b30" />
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      {/* Mission Title — FULL display, no truncation, supports Arabic+English */}
+      <View style={missionStyles.titleBlock}>
+        <Text style={[missionStyles.title, completed && missionStyles.titleDone]}>
+          {mission.title}
+        </Text>
+        {/* Strike-through animation overlay */}
+        {completed && (
+          <Animated.View style={[missionStyles.strikeOverlay, { width: strikeWidth }]} />
+        )}
+      </View>
+
+      {/* Bottom Row: Dual Rewards */}
+      <View style={missionStyles.rewardRow}>
+        {completed ? (
+          <Text style={missionStyles.doneLabel}>MISSION COMPLETE</Text>
+        ) : (
+          <>
+            <View style={missionStyles.rewardChip}>
+              <Text style={missionStyles.rewardIcon}>⚡</Text>
+              <Text style={missionStyles.rewardValue}>{mission.xp} XP</Text>
+            </View>
+            {mission.coins > 0 && (
+              <View style={missionStyles.rewardChip}>
+                <Text style={missionStyles.rewardIcon}>🪙</Text>
+                <Text style={[missionStyles.rewardValue, { color: "#f6c343" }]}>{mission.coins} SC</Text>
+              </View>
+            )}
+          </>
+        )}
+      </View>
+    </Pressable>
+  );
+});
+
 export function DailyMissionsPanel() {
   const {
     profile,
-    summary,
     completeDailyMission,
     updateDailyMission,
     addDailyMission,
     deleteDailyMission,
   } = useHunter();
   const [editingMission, setEditingMission] = useState<HunterMission | null>(null);
-  const completedCount = profile.dailyMissions.filter((mission) => mission.completedAt).length;
-  const canAdd = profile.dailyMissions.length < 10;
-  const canDelete = profile.dailyMissions.length > 5;
+  const canAdd = profile.dailyMissions.length < DAILY_MISSION_COUNT;
+  const canDelete = profile.dailyMissions.length > DAILY_MISSION_COUNT;
   const [now, setNow] = useState(() => new Date());
+  const completedCount = profile.dailyMissions.filter((m) => m.completedAt).length;
+  const totalCount = profile.dailyMissions.length;
 
   const debouncedComplete = useMemo(
     () => debounce((id: string) => void completeDailyMission(id), 300),
@@ -488,10 +562,19 @@ export function DailyMissionsPanel() {
       <View style={styles.questInfoDivider} />
       
       <Text style={styles.questInfoMainTitle}>DAILY QUEST — CLEAR THE GOALS</Text>
+
+      {/* Progress indicator */}
+      <View style={missionStyles.progressRow}>
+        <Text style={missionStyles.progressText}>{completedCount}/{totalCount} CLEARED</Text>
+        <View style={missionStyles.progressTrack}>
+          <View style={[missionStyles.progressFill, { width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%` }]} />
+        </View>
+      </View>
       
       <Text style={styles.questInfoSectionTitle}>GOALS</Text>
       
-      <View style={styles.questInfoList}>
+      {/* Mission Cards — full-width, no truncation */}
+      <View style={missionStyles.list}>
         {profile.dailyMissions.map((mission) => (
           <MissionCard
             key={mission.id}
@@ -504,21 +587,21 @@ export function DailyMissionsPanel() {
         ))}
       </View>
 
-      <View style={styles.buttonRow}>
-        <Pressable
-          disabled={!canAdd}
-          onPress={() => void addDailyMission()}
-          style={({ pressed }) => [
-            styles.systemButton,
-            styles.systemButtonPrimary,
-            !canAdd && styles.systemButtonDone,
-            pressed && styles.systemButtonPressed,
-            { marginTop: spacing.sm }
-          ]}
-        >
-          <Text style={styles.systemButtonText}>Add Mission</Text>
-        </Pressable>
-      </View>
+      {canAdd && (
+        <View style={styles.buttonRow}>
+          <Pressable
+            onPress={() => void addDailyMission()}
+            style={({ pressed }) => [
+              styles.systemButton,
+              styles.systemButtonPrimary,
+              pressed && styles.systemButtonPressed,
+              { marginTop: spacing.sm }
+            ]}
+          >
+            <Text style={styles.systemButtonText}>+ Add Mission</Text>
+          </Pressable>
+        </View>
+      )}
 
       <View style={styles.penaltyWarningBox}>
         <Text style={styles.penaltyWarningTitle}>⚠️ CAUTION! PENALTIES APPLY</Text>
@@ -543,7 +626,7 @@ export function DailyMissionsPanel() {
 }
 
 export function WeeklyChallengesPanel() {
-  const { profile, advanceWeeklyMission, completeWeeklyMission } = useHunter();
+  const { profile } = useHunter();
   const [now, setNow] = useState(() => new Date());
   const resetDate = useMemo(() => nextMondayResetDate(now), [now]);
   const countdown = formatCountdownToDate(resetDate, now);
@@ -566,12 +649,7 @@ export function WeeklyChallengesPanel() {
       </View>
       <View style={styles.missionList}>
         {profile.weeklyMissions.map((mission) => (
-          <WeeklyMissionCard
-            key={mission.id}
-            mission={mission}
-            onAdvance={(missionId) => void advanceWeeklyMission(missionId)}
-            onComplete={(missionId) => void completeWeeklyMission(missionId)}
-          />
+          <WeeklyMissionCard key={mission.id} mission={mission} />
         ))}
       </View>
     </SystemPanel>
@@ -633,12 +711,6 @@ export function BossBattlePanel() {
              <Text style={styles.bossEnterBtnText}>{boss.defeated ? "BOSS SLAIN" : "DEFEAT BOSS"}</Text>
            </Pressable>
         )}
-        <Pressable
-          style={styles.bossRetreatBtn}
-          onPress={() => { /* retreat logic */ }}
-        >
-          <Text style={styles.bossRetreatBtnText}>RETREAT ❌</Text>
-        </Pressable>
       </View>
     </SystemPanel>
   );
@@ -647,15 +719,19 @@ export function BossBattlePanel() {
 export function HunterStatsPanel() {
   const { profile, summary } = useHunter();
   const rankState = getRankState(profile.totalXP);
-  const stats = [
-    { label: "Current rank", value: `${rankState.rank} Rank` },
-    { label: "Total XP", value: formatXP(profile.totalXP) },
-    { label: "Daily XP", value: `${formatXP(profile.dailyXPEarned)}/${formatXP(summary.dailyXPCap)}` },
-    { label: "Missions", value: profile.stats.totalMissions.toString() },
-    { label: "Best streak", value: `${profile.stats.bestStreak}d` },
-    { label: "Bosses defeated", value: profile.stats.totalBossesDefeated.toString() },
-    { label: "Penalties", value: profile.stats.totalPenalties.toString() },
-    { label: "Achievements", value: `${summary.achievementsEarned}/${summary.achievementTotal}` },
+
+  const combatStats = [
+    { icon: "⚡", label: "Total XP", value: formatXP(profile.totalXP) },
+    { icon: "🪙", label: "Shadow Coins", value: formatXP(profile.coins), color: "#f6c343" },
+    { icon: "📊", label: "Daily XP", value: `${formatXP(profile.dailyXPEarned)}/${formatXP(summary.dailyXPCap)}` },
+    { icon: "🔥", label: "Streak", value: `${profile.streak}d (Best: ${profile.stats.bestStreak}d)`, color: "#ff6b35" },
+  ];
+
+  const progressStats = [
+    { icon: "📋", label: "Missions", value: profile.stats.totalMissions.toString() },
+    { icon: "💀", label: "Bosses", value: profile.stats.totalBossesDefeated.toString() },
+    { icon: "⚠️", label: "Penalties", value: profile.stats.totalPenalties.toString(), color: "#ff3b30" },
+    { icon: "🏆", label: "Achievements", value: `${summary.achievementsEarned}/${summary.achievementTotal}` },
   ];
 
   return (
@@ -670,11 +746,32 @@ export function HunterStatsPanel() {
         </View>
       </View>
 
+      {/* Combat & Economy Section */}
+      <View style={profileStyles.statSectionHeader}>
+        <Text style={profileStyles.statSectionTitle}>COMBAT & ECONOMY</Text>
+      </View>
       <View style={styles.statsGrid}>
-        {stats.map((stat) => (
+        {combatStats.map((stat) => (
           <View key={stat.label} style={styles.statCell}>
-            <Text style={styles.statLabel}>{stat.label}</Text>
-            <Text numberOfLines={2} style={styles.statValue}>{stat.value}</Text>
+            <Text style={styles.statLabel}>{stat.icon} {stat.label}</Text>
+            <Text numberOfLines={2} style={[styles.statValue, stat.color ? { color: stat.color } : undefined]}>
+              {stat.value}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Progress Section */}
+      <View style={profileStyles.statSectionHeader}>
+        <Text style={profileStyles.statSectionTitle}>PROGRESSION</Text>
+      </View>
+      <View style={styles.statsGrid}>
+        {progressStats.map((stat) => (
+          <View key={stat.label} style={styles.statCell}>
+            <Text style={styles.statLabel}>{stat.icon} {stat.label}</Text>
+            <Text numberOfLines={2} style={[styles.statValue, stat.color ? { color: stat.color } : undefined]}>
+              {stat.value}
+            </Text>
           </View>
         ))}
       </View>
@@ -1698,19 +1795,216 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     fontSize: 14,
   },
-  bossRetreatBtn: {
-    flex: 1,
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: HUNTER_COLORS.secondaryText,
-    paddingVertical: 12,
+});
+
+// ── Profile Dashboard Styles ──────────────────────────────────────────────
+const profileStyles = StyleSheet.create({
+  dualStatRow: {
+    flexDirection: "row",
     alignItems: "center",
-    borderRadius: 8,
+    justifyContent: "space-between",
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(74, 108, 247, 0.2)",
+    paddingVertical: 10,
+    paddingHorizontal: 6,
   },
-  bossRetreatBtnText: {
+  statChip: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+  },
+  statChipIcon: {
+    fontSize: 16,
+  },
+  statChipValue: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 17,
+    fontWeight: "900",
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+  },
+  statChipLabel: {
     color: HUNTER_COLORS.secondaryText,
-    fontFamily: Fonts.mono,
-    fontWeight: "bold",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: "rgba(74, 108, 247, 0.25)",
+  },
+  missionRewardCol: {
+    alignItems: "flex-end",
+    gap: 1,
+    minWidth: 52,
+  },
+  missionCoinReward: {
+    color: "#f6c343",
+    fontSize: 10,
+    fontWeight: "800",
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+  },
+  statSectionHeader: {
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(74, 108, 247, 0.15)",
+    paddingBottom: 4,
+    marginTop: 4,
+  },
+  statSectionTitle: {
+    color: HUNTER_COLORS.accent,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 2,
+    textTransform: "uppercase",
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+  },
+});
+
+// ── Mission Card Styles (3-Mission System) ────────────────────────────────
+const missionStyles = StyleSheet.create({
+  list: {
+    gap: spacing.md,
+    marginVertical: spacing.xs,
+  },
+  card: {
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(74, 108, 247, 0.25)",
+    borderLeftWidth: 4,
+    backgroundColor: HUNTER_COLORS.card,
+    padding: spacing.md,
+    gap: spacing.sm,
+    shadowOpacity: Platform.OS === "ios" ? 0.3 : 0,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  },
+  cardDone: {
+    opacity: 0.6,
+    borderColor: "rgba(48, 209, 88, 0.35)",
+  },
+  glowOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 14,
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  categoryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  icon: {
+    fontSize: 18,
+  },
+  categoryBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  categoryText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  actionBtn: {
+    padding: 6,
+    borderRadius: 6,
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+  },
+  titleBlock: {
+    position: "relative",
+  },
+  title: {
+    color: HUNTER_COLORS.primaryText,
     fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 22,
+    fontFamily: Fonts.sans,
+    // No numberOfLines — full bilingual text display
+  },
+  titleDone: {
+    color: HUNTER_COLORS.secondaryText,
+  },
+  strikeOverlay: {
+    position: "absolute",
+    left: 0,
+    top: "50%",
+    height: 2,
+    backgroundColor: HUNTER_COLORS.success,
+    borderRadius: 1,
+  },
+  rewardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    marginTop: 2,
+  },
+  rewardChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "rgba(0, 0, 0, 0.3)",
+    borderWidth: 1,
+    borderColor: "rgba(74, 108, 247, 0.15)",
+  },
+  rewardIcon: {
+    fontSize: 12,
+  },
+  rewardValue: {
+    color: "#00e5ff",
+    fontSize: 12,
+    fontWeight: "900",
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+  },
+  doneLabel: {
+    color: HUNTER_COLORS.success,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 2,
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+  },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  progressText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 1,
+    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    minWidth: 80,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(74, 108, 247, 0.15)",
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 3,
+    backgroundColor: HUNTER_COLORS.success,
   },
 });

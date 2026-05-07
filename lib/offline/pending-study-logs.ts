@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
 
 const STORAGE_KEY = "studyflow_pending_study_logs_v1";
 
@@ -12,28 +12,22 @@ export type PendingStudyLog = {
 };
 
 export async function getPendingStudyLogs(): Promise<PendingStudyLog[]> {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
-    const parsed = JSON.parse(raw) as PendingStudyLog[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return loadJsonStorage<PendingStudyLog[]>(STORAGE_KEY, {
+    fallback: [],
+    sanitize: (value) => (Array.isArray(value) ? (value as PendingStudyLog[]) : []),
+  });
 }
 
 export async function addPendingStudyLog(entry: PendingStudyLog): Promise<void> {
   const current = await getPendingStudyLogs();
   current.unshift(entry);
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  await saveJsonStorage(STORAGE_KEY, current);
 }
 
 export async function removePendingStudyLog(localId: string): Promise<void> {
   const current = await getPendingStudyLogs();
-  await AsyncStorage.setItem(
+  await saveJsonStorage(
     STORAGE_KEY,
-    JSON.stringify(current.filter((item) => item.localId !== localId)),
+    current.filter((item) => item.localId !== localId),
   );
 }

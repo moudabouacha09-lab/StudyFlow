@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, {
   createContext,
   useCallback,
@@ -9,6 +8,12 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+} from "expo-audio";
+import * as Haptics from "expo-haptics";
 import {
   Animated,
   AppState,
@@ -22,12 +27,15 @@ import {
 } from "react-native";
 
 import { usePlanning } from "@/app/context/planning-context";
+import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
 import {
   ACHIEVEMENT_XP_REWARD,
+  DAILY_MISSION_COUNT,
   HUNTER_ACHIEVEMENTS,
   HUNTER_EQUIPMENT,
   HUNTER_PROFILE_STORAGE_KEY,
   addHunterXP,
+  addHunterCoins,
   calculateAwardedXP,
   canDeleteMission,
   compareRanks,
@@ -35,19 +43,16 @@ import {
   deductHunterXP,
   evaluateHunterAchievements,
   formatBossTimer,
-  getBossCycleKey,
   getDailyXPCap,
+  getMissionMetaForSubject,
   getRankState,
   hasEquipment,
   isBossWindowOpen,
-  isMainSubject,
   normalizeHunterProfileForDate,
   sanitizeHunterProfile,
   syncDailyMissionsWithPlanning,
   toHunterDateKey,
   updateHunterStreak,
-  type HunterAchievementId,
-  type HunterEquipmentId,
   type HunterMission,
   type HunterPenaltyRecord,
   type HunterProfile,
@@ -93,7 +98,10 @@ type HunterContextType = {
   profile: HunterProfile;
   summary: HunterProfileSummary;
   completeDailyMission: (missionId: string) => Promise<void>;
-  updateDailyMission: (missionId: string, updates: { title: string; xp: number }) => Promise<void>;
+  updateDailyMission: (
+    missionId: string,
+    updates: { title: string; xp: number; subject: string },
+  ) => Promise<void>;
   addDailyMission: () => Promise<void>;
   deleteDailyMission: (missionId: string) => Promise<void>;
   completeWeeklyMission: (missionId: string) => Promise<void>;
@@ -290,7 +298,7 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
     : mission.xp;
   const xpResult = awardXP(profile, baseXP, "daily");
   let nextProfile = {
-    ...xpResult.profile,
+    ...addHunterCoins(xpResult.profile, mission.coins || 0),
     dailyMissions: xpResult.profile.dailyMissions.map((entry) =>
       entry.id === missionId
         ? {
@@ -369,7 +377,7 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
     totalAwarded += weeklyStreak.awardedXP;
 
     const completedMissionCount = nextProfile.dailyMissions.filter((e) => e.completedAt).length;
-    if (completedMissionCount >= 5) {
+    if (completedMissionCount >= DAILY_MISSION_COUNT) {
       const weeklyPersistence = advanceWeeklyProgress(nextProfile, "weekly_persistence", 1, now);
       nextProfile = weeklyPersistence.profile;
       totalAwarded += weeklyPersistence.awardedXP;
@@ -382,8 +390,62 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
   };
 }
 
-function playSoundPlaceholder() {
-  return undefined;
+type SystemCue =
+  | "boss_start"
+  | "boss_clear"
+  | "daily_clear"
+  | "rank_up"
+  | "shadow_arise";
+
+const SYSTEM_SOUND_ASSETS: Record<SystemCue, number> = {
+  boss_start: require("../../assets/sounds/Hearbeat.mp3"),
+  boss_clear: require("../../assets/sounds/levelup.mp3"),
+  daily_clear: require("../../assets/sounds/sword_slash.mp3"),
+  rank_up: require("../../assets/sounds/levelup.mp3"),
+  shadow_arise: require("../../assets/sounds/arise.mp3"),
+};
+
+let sharedSystemAudioPlayer: AudioPlayer | null = null;
+let sharedSystemAudioCue: SystemCue | null = null;
+
+function getSystemAudioPlayer(cue: SystemCue) {
+  if (!sharedSystemAudioPlayer) {
+    sharedSystemAudioPlayer = createAudioPlayer(SYSTEM_SOUND_ASSETS[cue], {
+      keepAudioSessionActive: false,
+      updateInterval: 250,
+    });
+    sharedSystemAudioCue = cue;
+    return sharedSystemAudioPlayer;
+  }
+
+  if (sharedSystemAudioCue !== cue) {
+    sharedSystemAudioPlayer.replace(SYSTEM_SOUND_ASSETS[cue]);
+    sharedSystemAudioCue = cue;
+  }
+
+  return sharedSystemAudioPlayer;
+}
+
+async function playSystemSound(cue: SystemCue) {
+  try {
+    if (Platform.OS === "web") {
+      return;
+    }
+
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      allowsRecording: false,
+      shouldPlayInBackground: false,
+      interruptionMode: "duckOthers",
+      shouldRouteThroughEarpiece: false,
+    });
+
+    const player = getSystemAudioPlayer(cue);
+    await player.seekTo(0);
+    player.play();
+  } catch {
+    return;
+  }
 }
 
 export function HunterProvider({ children }: { children: ReactNode }) {
@@ -420,15 +482,19 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         pushXPBurst(awardedXP, label);
       }
 
-      if (compareRanks(after.rank, before.rank) > 0) {
-        playSoundPlaceholder();
+      const unlocked = getUnlockedEquipmentDiff(before, after);
+      const rankComparison = compareRanks(after.rank, before.rank);
+      let cue: SystemCue | null = null;
+
+      if (rankComparison > 0) {
+        cue = after.rank === "SSS" ? "shadow_arise" : "rank_up";
         setRankBurst({ id: createEventId("rank"), rank: after.rank, direction: "up" });
-      } else if (compareRanks(after.rank, before.rank) < 0) {
+      } else if (rankComparison < 0) {
         setRankBurst({ id: createEventId("rank-down"), rank: after.rank, direction: "down" });
       }
 
-      const unlocked = getUnlockedEquipmentDiff(before, after);
       if (unlocked.length > 0) {
+        cue = cue ?? "shadow_arise";
         const equipment = HUNTER_EQUIPMENT.find((item) => item.id === unlocked[unlocked.length - 1]);
         if (equipment) {
           setUnlockBurst({
@@ -445,6 +511,18 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           id: createEventId("penalty"),
           record: penalties[penalties.length - 1],
         });
+      }
+
+      if (!cue && label === "BOSS SLAIN") {
+        cue = "boss_clear";
+      } else if (!cue && label === "RED GATE") {
+        cue = "boss_start";
+      } else if (!cue && label === "DAILY QUEST" && awardedXP > 0) {
+        cue = "daily_clear";
+      }
+
+      if (cue) {
+        void playSystemSound(cue);
       }
     },
     [pushXPBurst],
@@ -485,7 +563,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
       profileRef.current = nextProfile;
       setProfile(nextProfile);
-      await AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(nextProfile));
+      await saveJsonStorage(HUNTER_PROFILE_STORAGE_KEY, nextProfile);
       emitProfileEvents(before, nextProfile, 0, label);
     },
     [emitProfileEvents],
@@ -495,24 +573,15 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadProfile = async () => {
-      try {
-        const rawProfile = await AsyncStorage.getItem(HUNTER_PROFILE_STORAGE_KEY);
-        const parsed = rawProfile ? JSON.parse(rawProfile) : null;
-        const sanitized = sanitizeHunterProfile(parsed);
-        if (isMounted) {
-          profileRef.current = sanitized;
-          setProfile(sanitized);
-        }
-      } catch {
-        const fallback = createDefaultHunterProfile();
-        if (isMounted) {
-          profileRef.current = fallback;
-          setProfile(fallback);
-        }
-      } finally {
-        if (isMounted) {
-          setIsReady(true);
-        }
+      const sanitized = await loadJsonStorage<HunterProfile>(HUNTER_PROFILE_STORAGE_KEY, {
+        fallback: createDefaultHunterProfile(),
+        sanitize: (value) => sanitizeHunterProfile(value),
+      });
+
+      if (isMounted) {
+        profileRef.current = sanitized;
+        setProfile(sanitized);
+        setIsReady(true);
       }
     };
 
@@ -527,7 +596,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     if (!isReady) {
       return;
     }
-    void AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+    void saveJsonStorage(HUNTER_PROFILE_STORAGE_KEY, profile);
   }, [isReady, profile]);
 
   useEffect(() => {
@@ -585,18 +654,27 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   );
 
   const updateDailyMission = useCallback(
-    async (missionId: string, updates: { title: string; xp: number }) => {
+    async (missionId: string, updates: { title: string; xp: number; subject: string }) => {
       await commitProfile((currentProfile) => ({
         profile: {
           ...currentProfile,
           dailyMissions: currentProfile.dailyMissions.map((mission) =>
             mission.id === missionId
-              ? {
-                  ...mission,
-                  title: updates.title.trim() || mission.title,
-                  xp: Math.max(40, Math.min(80, Math.round(updates.xp))),
-                  userEdited: true,
-                }
+              ? (() => {
+                  const nextSubject = updates.subject.trim() || mission.subject;
+                  const nextMeta = getMissionMetaForSubject(nextSubject);
+
+                  return {
+                    ...mission,
+                    title: updates.title.trim() || mission.title,
+                    subject: nextSubject,
+                    xp: Math.max(40, Math.min(80, Math.round(updates.xp))),
+                    event: nextMeta.event,
+                    icon: nextMeta.icon,
+                    accentColor: nextMeta.accentColor,
+                    userEdited: true,
+                  };
+                })()
               : mission,
           ),
         },
@@ -608,7 +686,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const addDailyMission = useCallback(async () => {
     await commitProfile((currentProfile) => {
-      if (currentProfile.dailyMissions.length >= 10) {
+      if (currentProfile.dailyMissions.length >= DAILY_MISSION_COUNT) {
         return { profile: currentProfile, awardedXP: 0 };
       }
       const index = currentProfile.dailyMissions.length;
@@ -619,6 +697,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         title: "حل موضوع رياضيات باك كامل أو 5 تمارين",
         subject: "Maths",
         xp: 60,
+        coins: 20,
         completedAt: null,
         xpAwarded: false,
         editable: true,
@@ -662,7 +741,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     async (missionId: string) => {
       await commitProfile((currentProfile, now) => {
         const mission = currentProfile.weeklyMissions.find((entry) => entry.id === missionId);
-        if (!mission || mission.completedAt) {
+        if (!mission || mission.completedAt || mission.progress < mission.target) {
           return { profile: currentProfile, awardedXP: 0 };
         }
         const nextProfile = {
@@ -692,17 +771,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   );
 
   const advanceWeeklyMission = useCallback(
-    async (missionId: string, amount = 1) => {
-      await commitProfile((currentProfile, now) => {
-        const result = advanceWeeklyProgress(currentProfile, missionId, amount, now);
-        return {
-          profile: result.profile,
-          awardedXP: result.awardedXP,
-          label: "DUNGEON RAID",
-        };
-      });
+    async (_missionId: string, _amount = 1) => {
+      return;
     },
-    [commitProfile],
+    [],
   );
 
   const startBossBattle = useCallback(async () => {
@@ -724,6 +796,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           },
         },
         awardedXP: 0,
+        label: "RED GATE",
       };
     });
   }, [commitProfile]);
@@ -769,8 +842,9 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         },
       };
       const xp = awardXP(preAwardProfile, currentProfile.bossBattle.rewardXP, "boss");
+      const coinReward = currentProfile.bossBattle.rewardXP > 400 ? 300 : 200;
       return {
-        profile: xp.profile,
+        profile: addHunterCoins(xp.profile, coinReward),
         awardedXP: xp.awardedXP,
         label: "BOSS SLAIN",
       };
@@ -809,6 +883,15 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const resetTodayDailyMissions = useCallback(async () => {
     await replaceProfileWithoutFinalize((currentProfile) => {
+      if (
+        currentProfile.dailyXPEarned > 0 ||
+        currentProfile.dailyMissions.some((mission) => mission.completedAt)
+      ) {
+        throw new Error(
+          "Daily mission reset is locked after rewards are claimed. Use the full Hunter reset to rewind safely.",
+        );
+      }
+
       const xpAdjustedProfile = deductHunterXP(currentProfile, currentProfile.dailyXPEarned);
 
       return {
@@ -856,7 +939,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
     profileRef.current = freshProfile;
     setProfile(freshProfile);
-    await AsyncStorage.setItem(HUNTER_PROFILE_STORAGE_KEY, JSON.stringify(freshProfile));
+    await saveJsonStorage(HUNTER_PROFILE_STORAGE_KEY, freshProfile);
     emitProfileEvents(before, freshProfile, 0, "FULL RESET");
     setRankBurst({ id: createEventId("rank-reset"), rank: "E", direction: "down" });
   }, [emitProfileEvents]);
@@ -1040,50 +1123,93 @@ function RankOverlay({ burst, onDone }: { burst: RankBurst; onDone: () => void }
   const { width, height } = useWindowDimensions();
   const flashOpacity = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0.75)).current;
+  const scale = useRef(new Animated.Value(0.65)).current;
+  const glowPulse = useRef(new Animated.Value(0)).current;
+  const xpBarProgress = useRef(new Animated.Value(0)).current;
   const rankState = getRankState(HUNTER_RANKS_MINIMUM[burst.rank]);
   const danger = burst.direction === "down";
+
+  // System awakening messages per rank
+  const awakeningMessages: Record<string, string> = {
+    D: "لقد استيقظت... الرحلة بدأت",
+    C: "أنت تصعد... لا تنظر للخلف",
+    B: "قوة الصياد تتجلى فيك",
+    A: "النخبة تعترف بوجودك",
+    S: "ظلال القوة تحيط بك",
+    SS: "ملك الباك يقترب من العرش",
+    SSS: "أنت الآن... ملك الظلال 👑",
+  };
+
   const confetti = useMemo(
     () =>
-      Array.from({ length: danger ? 14 : 28 }, (_, index) => ({
+      Array.from({ length: danger ? 14 : 36 }, (_, index) => ({
         id: `${burst.id}-${index}`,
         left: ((index * 37) % Math.max(width, 1)) - 8,
         size: 7 + (index % 4) * 3,
         color: danger
           ? ["#ff3b30", "#7f1d1d", "#c8d4ff"][index % 3]
-          : ["#6c63ff", "#4a6cf7", "#d69e2e", "#ffffff", "#30d158"][index % 5],
-        delay: (index % 9) * 55,
+          : ["#6c63ff", "#4a6cf7", "#d69e2e", "#ffffff", "#30d158", "#ff6b35"][index % 6],
+        delay: (index % 12) * 45,
         progress: new Animated.Value(0),
       })),
     [burst.id, danger, width],
   );
 
   useEffect(() => {
+    try {
+      if (!danger) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      }
+    } catch {
+      // Haptics unavailable on web
+    }
+
+    // Phase 1: White/red flash
     Animated.sequence([
       Animated.timing(flashOpacity, {
-        toValue: danger ? 0.55 : 0.88,
-        duration: 90,
+        toValue: danger ? 0.6 : 1,
+        duration: 80,
         useNativeDriver: true,
       }),
       Animated.timing(flashOpacity, {
         toValue: 0,
-        duration: 520,
+        duration: 600,
         useNativeDriver: true,
       }),
     ]).start();
 
+    // Phase 2: Content reveal + confetti + glow pulse
     Animated.parallel([
-      Animated.timing(contentOpacity, { toValue: 1, duration: 220, useNativeDriver: true }),
+      Animated.timing(contentOpacity, { toValue: 1, duration: 280, useNativeDriver: true }),
       Animated.spring(scale, {
         toValue: 1,
-        friction: 6,
-        tension: 75,
+        friction: 5,
+        tension: 65,
         useNativeDriver: true,
       }),
+      // XP overflow bar animation
+      Animated.timing(xpBarProgress, {
+        toValue: 1,
+        duration: 1200,
+        delay: 400,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      // Glow pulse loop
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(glowPulse, { toValue: 1, duration: 600, useNativeDriver: true }),
+          Animated.timing(glowPulse, { toValue: 0.4, duration: 600, useNativeDriver: true }),
+        ]),
+        { iterations: 3 },
+      ),
+      // Confetti rain
       ...confetti.map((piece) =>
         Animated.timing(piece.progress, {
           toValue: 1,
-          duration: 1550,
+          duration: 2000,
           delay: piece.delay,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
@@ -1091,9 +1217,19 @@ function RankOverlay({ burst, onDone }: { burst: RankBurst; onDone: () => void }
       ),
     ]).start();
 
-    const timeoutId = setTimeout(onDone, 1850);
+    const timeoutId = setTimeout(onDone, 3200);
     return () => clearTimeout(timeoutId);
-  }, [confetti, contentOpacity, danger, flashOpacity, onDone, scale]);
+  }, [confetti, contentOpacity, danger, flashOpacity, glowPulse, onDone, scale, xpBarProgress]);
+
+  const xpBarWidth = xpBarProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0%", "100%"],
+  });
+
+  const glowOpacity = glowPulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.3, 0.8],
+  });
 
   return (
     <View pointerEvents="none" style={styles.rankOverlay}>
@@ -1125,14 +1261,72 @@ function RankOverlay({ burst, onDone }: { burst: RankBurst; onDone: () => void }
           />
         );
       })}
+
+      {/* Rank-up card with glow border */}
       <Animated.View style={[styles.rankCard, { opacity: contentOpacity, transform: [{ scale }] }]}>
+        {/* Animated glow border */}
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            ...StyleSheet.absoluteFillObject,
+            borderRadius: 18,
+            borderWidth: 2,
+            borderColor: danger ? "#ff3b30" : rankState.definition.borderColor,
+            opacity: glowOpacity,
+            shadowColor: danger ? "#ff3b30" : rankState.definition.borderColor,
+            shadowOpacity: 0.9,
+            shadowRadius: 24,
+            shadowOffset: { width: 0, height: 0 },
+          }}
+        />
+
         <Text style={[styles.rankEyebrow, danger && styles.dangerText]}>
-          {danger ? "SYSTEM WARNING" : "THE AWAKENING"}
+          {danger ? "⚠️ SYSTEM WARNING" : "⚔️ THE AWAKENING"}
         </Text>
-        <Text style={[styles.rankText, danger && styles.dangerText]}>
-          {danger ? "RANK DOWN ⬇️" : "RANK UP! 🗡️"}
+
+        {/* Large Rank Letter */}
+        <Text style={[styles.rankText, danger && styles.dangerText, { fontSize: 48, lineHeight: 56 }]}>
+          {danger ? "RANK DOWN ⬇️" : `${rankState.rank} RANK`}
         </Text>
-        <Text style={styles.rankArabic}>أنت الآن {rankState.rank} Rank</Text>
+
+        {/* Arabic title */}
+        <Text style={styles.rankArabic}>
+          {danger
+            ? `تنبيه: هبوط إلى ${rankState.rank} Rank`
+            : awakeningMessages[rankState.rank] ?? `أنت الآن ${rankState.rank} Rank`}
+        </Text>
+
+        {/* XP overflow visualization bar */}
+        {!danger && (
+          <View style={{
+            width: "100%",
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "rgba(74, 108, 247, 0.2)",
+            marginTop: 8,
+            overflow: "hidden",
+          }}>
+            <Animated.View style={{
+              height: "100%",
+              borderRadius: 3,
+              backgroundColor: rankState.definition.borderColor,
+              width: xpBarWidth,
+            }} />
+          </View>
+        )}
+
+        {/* System status line */}
+        <Text style={{
+          color: danger ? "#fca5a5" : "#6b7db3",
+          fontSize: 11,
+          fontWeight: "900",
+          letterSpacing: 1.5,
+          textAlign: "center",
+          marginTop: 4,
+          fontFamily: Fonts.mono,
+        }}>
+          {danger ? "SYSTEM: DISCIPLINE REQUIRED" : "SYSTEM: RANK THRESHOLD EXCEEDED"}
+        </Text>
       </Animated.View>
     </View>
   );

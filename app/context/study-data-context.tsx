@@ -1,4 +1,3 @@
-﻿import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, {
   createContext,
   useCallback,
@@ -10,6 +9,7 @@ import React, {
   type ReactNode,
 } from "react";
 import type { SetupSubjectDraft } from "@/app/context/setup-context";
+import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
 import {
   GENERAL_RESOURCE_FOLDER,
   RESOURCE_TYPE_OPTIONS,
@@ -140,11 +140,11 @@ export type AnalyticsSummary = {
   streakMilestoneLabel: string | null;
   lastStudyDate: string | null;
   subjectCount: number;
-  studyHeatmap: Array<{
+  studyHeatmap: {
     date: string;
     lessonsCount: number;
     intensity: 0 | 1 | 2 | 3;
-  }>;
+  }[];
   topStudyDay: {
     date: string | null;
     lessonsCount: number;
@@ -173,7 +173,7 @@ export type CoachSummary = {
   weeklyLogsRemaining: number;
   todayLogsCompleted: number;
   suggestedDailyLogs: number;
-  subjectBreakdown: Array<{
+  subjectBreakdown: {
     id: string;
     name: string;
     coefficient: number;
@@ -186,7 +186,7 @@ export type CoachSummary = {
     todayLogCount: number;
     priorityScore: number;
     recommendedAction: string;
-  }>;
+  }[];
   weeklyPlan: Record<
     "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday",
     {
@@ -221,16 +221,16 @@ type SubjectDraftInput = {
   coefficient: number;
   notes?: string;
   examDate?: string;
-  chapters: Array<{
+  chapters: {
     name: string;
     lessons: string[];
-  }>;
+  }[];
 };
 
 type ChapterInput = {
   id?: string;
   name: string;
-  lessons: Array<string | { id?: string; name: string }>;
+  lessons: (string | { id?: string; name: string })[];
 };
 
 type ResourceInput = {
@@ -919,11 +919,11 @@ function buildCurriculumText(subjectName: string, chapters: LocalChapter[], note
 
 function parseCurriculumText(value: string) {
   if (!value.trim()) {
-    return { chapters: [] as Array<{ name: string; lessons: string[] }>, notes: "" };
+    return { chapters: [] as { name: string; lessons: string[] }[], notes: "" };
   }
 
   const lines = value.split(/\r?\n/);
-  const chapters: Array<{ name: string; lessons: string[] }> = [];
+  const chapters: { name: string; lessons: string[] }[] = [];
   const noteLines: string[] = [];
   let currentChapter: { name: string; lessons: string[] } | null = null;
   let inNotesSection = false;
@@ -1509,19 +1509,14 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadStore = async () => {
-      try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw && isMounted) {
-          setStore(normalizeStoreForCurrentWeek(sanitizeStore(JSON.parse(raw))));
-        }
-      } catch {
-        if (isMounted) {
-          setStore(normalizeStoreForCurrentWeek(defaultStore));
-        }
-      } finally {
-        if (isMounted) {
-          setIsReady(true);
-        }
+      const loadedStore = await loadJsonStorage<StudyStore>(STORAGE_KEY, {
+        fallback: normalizeStoreForCurrentWeek(defaultStore),
+        sanitize: (value) => normalizeStoreForCurrentWeek(sanitizeStore(value)),
+      });
+
+      if (isMounted) {
+        setStore(loadedStore);
+        setIsReady(true);
       }
     };
 
@@ -1537,7 +1532,7 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    void saveJsonStorage(STORAGE_KEY, store);
   }, [isReady, store]);
 
   const updateStore = useCallback(async (updater: (currentStore: StudyStore) => StudyStore) => {

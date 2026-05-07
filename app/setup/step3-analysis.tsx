@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -18,7 +18,7 @@ export default function Step3Analysis() {
   const [statusMessage, setStatusMessage] = useState("Preparing your offline workspace...");
   const hasStartedRef = useRef(false);
 
-  const finalizeSetup = async () => {
+  const finalizeSetup = useCallback(async () => {
     try {
       setIsFinalizing(true);
       setError(null);
@@ -65,7 +65,7 @@ export default function Step3Analysis() {
       );
       setIsFinalizing(false);
     }
-  };
+  }, [goToStep, router, saveSetupSubjects, setup.subjects]);
 
   useEffect(() => {
     if (hasStartedRef.current) {
@@ -74,7 +74,7 @@ export default function Step3Analysis() {
 
     hasStartedRef.current = true;
     void finalizeSetup();
-  }, []);
+  }, [finalizeSetup]);
 
   return (
     <AppScreen showNetworkIndicator={false} contentClassName="justify-center">

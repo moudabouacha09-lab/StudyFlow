@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, {
   createContext,
   useCallback,
@@ -9,6 +8,12 @@ import React, {
   type ReactNode,
 } from "react";
 
+import {
+  loadJsonStorage,
+  loadStringStorage,
+  saveJsonStorage,
+  saveStringStorage,
+} from "@/lib/offline/async-storage";
 import {
   createDefaultPlanningTasks,
   getPlanningDates,
@@ -78,6 +83,17 @@ function createPlanningId() {
   return `planning-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function sanitizePlanningTasks(value: unknown): PlanningTask[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((task) => {
+    const sanitizedTask = sanitizeTask(task);
+    return sanitizedTask ? [sanitizedTask] : [];
+  });
+}
+
 export function PlanningProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<PlanningTask[]>([]);
   const [isReady, setIsReady] = useState(false);
@@ -87,40 +103,21 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadPlanning = async () => {
-      try {
-        const [rawTasks, rawInitialized] = await AsyncStorage.multiGet([
-          PLANNING_TASKS_STORAGE_KEY,
-          PLANNING_INITIALIZED_STORAGE_KEY,
-        ]);
+      const [storedTasks, initializedEntry] = await Promise.all([
+        loadJsonStorage<PlanningTask[]>(PLANNING_TASKS_STORAGE_KEY, {
+          fallback: [],
+          sanitize: sanitizePlanningTasks,
+        }),
+        loadStringStorage(PLANNING_INITIALIZED_STORAGE_KEY),
+      ]);
 
-        if (!isMounted) {
-          return;
-        }
-
-        const tasksEntry = rawTasks?.[1] ?? null;
-        const initializedEntry = rawInitialized?.[1] ?? null;
-
-        if (tasksEntry) {
-          const parsed = JSON.parse(tasksEntry);
-          const sanitized = Array.isArray(parsed)
-            ? parsed.map(sanitizeTask).filter(Boolean) as PlanningTask[]
-            : [];
-          setTasks(sortPlanningTasks(sanitized));
-        }
-
-        setIsInitialized(initializedEntry === "true");
-      } catch {
-        if (!isMounted) {
-          return;
-        }
-
-        setTasks([]);
-        setIsInitialized(false);
-      } finally {
-        if (isMounted) {
-          setIsReady(true);
-        }
+      if (!isMounted) {
+        return;
       }
+
+      setTasks(sortPlanningTasks(storedTasks));
+      setIsInitialized(initializedEntry === "true");
+      setIsReady(true);
     };
 
     void loadPlanning();
@@ -135,10 +132,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    void AsyncStorage.setItem(
-      PLANNING_TASKS_STORAGE_KEY,
-      JSON.stringify(sortPlanningTasks(tasks)),
-    );
+    void saveJsonStorage(PLANNING_TASKS_STORAGE_KEY, sortPlanningTasks(tasks));
   }, [isReady, tasks]);
 
   useEffect(() => {
@@ -146,7 +140,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    void AsyncStorage.setItem(
+    void saveStringStorage(
       PLANNING_INITIALIZED_STORAGE_KEY,
       isInitialized ? "true" : "false",
     );

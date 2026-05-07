@@ -10,7 +10,7 @@ import { AppTextInput } from "@/components/app-text-input";
 import { AppButton, AppCard, AppSectionHeader, ChoiceChip, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
-const statusOptions: Array<{ value: LessonProgressStatus; label: string; helper: string }> = [
+const statusOptions: { value: LessonProgressStatus; label: string; helper: string }[] = [
   { value: "started", label: "Started", helper: "Adds a small step of progress." },
   { value: "reviewed", label: "Reviewed", helper: "Adds a medium step of progress." },
   { value: "finished", label: "Finished", helper: "Completes the lesson." },

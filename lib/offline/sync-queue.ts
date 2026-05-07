@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
 
 const STORAGE_KEY = "studyflow_sync_queue_v1";
 
@@ -66,20 +66,14 @@ export type QueuedSyncItem =
   | QueuedSubjectUpdate;
 
 async function readQueue(): Promise<QueuedSyncItem[]> {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
-    const parsed = JSON.parse(raw) as QueuedSyncItem[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return loadJsonStorage<QueuedSyncItem[]>(STORAGE_KEY, {
+    fallback: [],
+    sanitize: (value) => (Array.isArray(value) ? (value as QueuedSyncItem[]) : []),
+  });
 }
 
 async function writeQueue(items: QueuedSyncItem[]): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  await saveJsonStorage(STORAGE_KEY, items);
 }
 
 export async function enqueueSyncItem(item: QueuedSyncItem): Promise<void> {
