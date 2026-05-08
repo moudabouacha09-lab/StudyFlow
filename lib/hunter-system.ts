@@ -147,6 +147,7 @@ export type HunterProfile = {
   claimedAchievementRewards: HunterAchievementId[];
   penaltyHistory: HunterPenaltyRecord[];
   shadowArmorSkipWeek: string | null;
+  tankSkipMonth: string | null;
   shadowArmy: ShadowSoldier[];
   skills: HunterSkill[];
   skillPoints: number;
@@ -1134,6 +1135,7 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
     claimedAchievementRewards: [],
     penaltyHistory: [],
     shadowArmorSkipWeek: null,
+    tankSkipMonth: null,
     shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => ({ ...def, arisen: false, arisenAt: null })),
     skills: SKILL_DEFINITIONS.map((def) => ({ ...def, level: 0 })),
     skillPoints: 0,
@@ -1362,6 +1364,7 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
     ),
     penaltyHistory: asArray(profile.penaltyHistory).map(sanitizePenalty).filter(Boolean) as HunterPenaltyRecord[],
     shadowArmorSkipWeek: asString(profile.shadowArmorSkipWeek) || null,
+    tankSkipMonth: asString(profile.tankSkipMonth) || null,
     shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => {
       const existing = asArray(profile.shadowArmy).find((s: unknown) => asObject(s)?.id === def.id);
       const obj = asObject(existing);
@@ -1450,7 +1453,7 @@ export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekl
   }
 
   profile.shadowArmy.filter(s => s.arisen).forEach(s => {
-    if (s.id === "kasaka" && event === "science") multiplier *= 1.05;
+    if (s.id === "kasaka" && ["science", "maths", "physics"].includes(event ?? "")) multiplier *= 1.05;
     if (s.id === "igris") multiplier *= 1.10;
     if (s.id === "kaisel" && source === "boss") multiplier *= 1.20;
     if (s.id === "beru") multiplier *= 1.25;
@@ -1636,6 +1639,32 @@ function applyPenalty(profile: HunterProfile, dateKey: string, reason: "daily" |
           rankBefore,
           rankAfter: rankBefore,
           skippedByArmor: true,
+        },
+      ],
+    };
+  }
+
+  const monthKey = dateKey.slice(0, 7);
+  if (reason === "daily" && profile.shadowArmy.find(s => s.id === "tank")?.arisen && profile.tankSkipMonth !== monthKey) {
+    return {
+      ...profile,
+      penalties: profile.penalties + 1,
+      tankSkipMonth: monthKey,
+      streak: 0,
+      stats: {
+        ...profile.stats,
+        totalPenalties: profile.stats.totalPenalties + 1,
+      },
+      penaltyHistory: [
+        ...profile.penaltyHistory,
+        {
+          id: `penalty-${dateKey}-${reason}`,
+          date: dateKey,
+          xpDeducted: 0,
+          reason,
+          rankBefore,
+          rankAfter: rankBefore,
+          skippedByArmor: false,
         },
       ],
     };

@@ -371,11 +371,14 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
         ? nextProfile.stats.fullClearanceStreak + 1
         : 1;
 
+    const bellionArisen = nextProfile.shadowArmy.find(s => s.id === "bellion")?.arisen;
+    const clearMultiplier = bellionArisen ? 2 : 1;
+
     nextProfile = {
       ...nextProfile,
       claimedBonuses: [...nextProfile.claimedBonuses, clearanceKey],
-      coins: nextProfile.coins + COIN_REWARDS.fullClear,
-      skillPoints: nextProfile.skillPoints + SKILL_POINTS_DAILY,
+      coins: nextProfile.coins + COIN_REWARDS.fullClear * clearMultiplier,
+      skillPoints: nextProfile.skillPoints + SKILL_POINTS_DAILY * clearMultiplier,
       stats: {
         ...nextProfile.stats,
         fullClearanceStreak,
