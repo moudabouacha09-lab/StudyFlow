@@ -20,10 +20,15 @@ import { AppButton, AppSectionHeader } from "@/components/premium-ui";
 import { spacing } from "@/constants/premium-ui";
 import { Fonts } from "@/lib/_core/theme";
 import {
+  COIN_REWARDS,
   DAILY_MISSION_COUNT,
+  EXTRA_GATE_TEMPLATES,
   HUNTER_ACHIEVEMENTS,
   HUNTER_COLORS,
   HUNTER_EQUIPMENT,
+  LEGENDARY_WEAPONS,
+  SHADOW_ARMY_DEFINITIONS,
+  SKILL_DEFINITIONS,
   formatBossTimer,
   formatCountdownToDate,
   getRankState,
@@ -34,6 +39,9 @@ import {
   type EquipmentDefinition,
   type HunterMission,
   type HunterWeeklyMission,
+  type LegendaryWeaponId,
+  type ShadowSoldierId,
+  type SkillId,
 } from "@/lib/hunter-system";
 
 function formatXP(value: number) {
@@ -951,6 +959,207 @@ export function RunesGalleryPanel() {
   );
 }
 
+// ── V5: Shadow Army Panel ─────────────────────────────────────────────────
+export function ShadowArmyPanel() {
+  const { profile, ariseShadow } = useHunter();
+  const arisenCount = profile.shadowArmy.filter((s) => s.arisen).length;
+
+  return (
+    <SystemPanel>
+      <View style={styles.systemHeaderRow}>
+        <View>
+          <Text style={styles.systemEyebrow}>SHADOW ARMY</Text>
+          <Text style={styles.systemTitle}>جيش الظلال</Text>
+        </View>
+        <Text style={styles.clearanceCounter}>
+          {arisenCount}/{SHADOW_ARMY_DEFINITIONS.length}
+        </Text>
+      </View>
+
+      <View style={v5Styles.shadowGrid}>
+        {profile.shadowArmy.map((soldier) => {
+          const canArise = !soldier.arisen &&
+            profile.stats.totalBossesDefeated >= soldier.requiredBossKills &&
+            profile.coins >= soldier.requiredCoins;
+
+          return (
+            <View
+              key={soldier.id}
+              style={[
+                v5Styles.shadowCard,
+                soldier.arisen && v5Styles.shadowCardArisen,
+                !soldier.arisen && !canArise && v5Styles.shadowCardLocked,
+              ]}
+            >
+              <Text style={v5Styles.shadowIcon}>{soldier.icon}</Text>
+              <View style={v5Styles.shadowInfo}>
+                <Text style={[v5Styles.shadowName, !soldier.arisen && v5Styles.shadowLocked]}>
+                  {soldier.name}
+                </Text>
+                <Text style={v5Styles.shadowTitle}>{soldier.title}</Text>
+                {soldier.arisen ? (
+                  <Text style={v5Styles.shadowPassive}>{soldier.passive}</Text>
+                ) : (
+                  <Text style={v5Styles.shadowRequirement}>
+                    💀 {soldier.requiredBossKills} Bosses · 🪙 {soldier.requiredCoins} SC
+                  </Text>
+                )}
+              </View>
+              {soldier.arisen ? (
+                <Text style={v5Styles.arisenBadge}>ARISEN</Text>
+              ) : canArise ? (
+                <Pressable onPress={() => void ariseShadow(soldier.id)}>
+                  <Text style={v5Styles.ariseBadge}>ARISE!</Text>
+                </Pressable>
+              ) : (
+                <Text style={v5Styles.lockedBadge}>🔒</Text>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </SystemPanel>
+  );
+}
+
+// ── V5: Skill Tree Panel ──────────────────────────────────────────────────
+export function SkillTreePanel() {
+  const { profile, upgradeSkill } = useHunter();
+
+  return (
+    <SystemPanel>
+      <View style={styles.systemHeaderRow}>
+        <View>
+          <Text style={styles.systemEyebrow}>SKILL TREE</Text>
+          <Text style={styles.systemTitle}>شجرة المهارات</Text>
+        </View>
+        <View style={v5Styles.skillPointsBadge}>
+          <Text style={v5Styles.skillPointsText}>⭐ {profile.skillPoints} SP</Text>
+        </View>
+      </View>
+
+      <View style={v5Styles.skillGrid}>
+        {profile.skills.map((skill) => {
+          const progressPercent = (skill.level / skill.maxLevel) * 100;
+          const spCost = skill.level + 1;
+          const canUpgrade = profile.skillPoints >= spCost && skill.level < skill.maxLevel;
+
+          return (
+            <View key={skill.id} style={v5Styles.skillCard}>
+              <View style={v5Styles.skillHeader}>
+                <Text style={v5Styles.skillIcon}>{skill.icon}</Text>
+                <View style={v5Styles.skillNameBlock}>
+                  <Text style={v5Styles.skillName}>{skill.name}</Text>
+                  <Text style={v5Styles.skillNameAr}>{skill.nameAr}</Text>
+                </View>
+                <Text style={v5Styles.skillLevel}>LV.{skill.level}/{skill.maxLevel}</Text>
+              </View>
+              <View style={v5Styles.skillBar}>
+                <View style={[v5Styles.skillBarFill, { width: `${progressPercent}%` }]} />
+              </View>
+              <Text style={v5Styles.skillDesc}>{skill.description}</Text>
+              {canUpgrade && (
+                <Pressable onPress={() => void upgradeSkill(skill.id)} style={v5Styles.upgradeHint}>
+                  <Text style={v5Styles.upgradeText}>⬆️ UPGRADE AVAILABLE ({spCost} SP)</Text>
+                </Pressable>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </SystemPanel>
+  );
+}
+
+// ── V5: Legendary Arsenal Panel ───────────────────────────────────────────
+export function LegendaryArsenalPanel() {
+  const { profile, purchaseLegendaryWeapon } = useHunter();
+
+  return (
+    <SystemPanel>
+      <View style={styles.systemHeaderRow}>
+        <View>
+          <Text style={styles.systemEyebrow}>LEGENDARY ARSENAL</Text>
+          <Text style={styles.systemTitle}>أسلحة أسطورية</Text>
+        </View>
+        <Text style={styles.clearanceCounter}>
+          {profile.legendaryWeapons.length}/{LEGENDARY_WEAPONS.length}
+        </Text>
+      </View>
+
+      <View style={v5Styles.legendaryGrid}>
+        {LEGENDARY_WEAPONS.map((weapon) => {
+          const owned = profile.legendaryWeapons.includes(weapon.id);
+          const equipped = profile.equippedLegendary === weapon.id;
+          const canBuy = !owned && profile.coins >= weapon.cost;
+
+          return (
+            <Pressable
+              key={weapon.id}
+              disabled={owned || !canBuy}
+              onPress={() => void purchaseLegendaryWeapon(weapon.id)}
+              style={[
+                v5Styles.legendaryCard,
+                owned && v5Styles.legendaryOwned,
+                equipped && v5Styles.legendaryEquipped,
+                !owned && !canBuy && v5Styles.legendaryLocked,
+              ]}
+            >
+              <Text style={v5Styles.legendaryIcon}>{weapon.icon}</Text>
+              <View style={v5Styles.legendaryInfo}>
+                <Text style={v5Styles.legendaryName}>{weapon.name}</Text>
+                <Text style={v5Styles.legendaryNameAr}>{weapon.nameAr}</Text>
+                <Text style={v5Styles.legendaryBonus}>{weapon.bonus}</Text>
+                {!owned && (
+                  <Text style={[v5Styles.legendaryCost, canBuy && v5Styles.legendaryCostReady]}>
+                    🪙 {weapon.cost} SC
+                  </Text>
+                )}
+              </View>
+              {equipped ? (
+                <Text style={v5Styles.equippedBadge}>EQUIPPED</Text>
+              ) : owned ? (
+                <Text style={v5Styles.ownedBadge}>OWNED</Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </SystemPanel>
+  );
+}
+
+// ── V5: Extra Gates Panel ─────────────────────────────────────────────────
+export function ExtraGatesPanel() {
+  return (
+    <SystemPanel>
+      <View style={styles.systemHeaderRow}>
+        <View>
+          <Text style={styles.systemEyebrow}>EXTRA GATES</Text>
+          <Text style={styles.systemTitle}>البوابات الإضافية</Text>
+        </View>
+        <MaterialCommunityIcons name="gate" size={22} color="#00e5ff" />
+      </View>
+
+      <View style={v5Styles.gateGrid}>
+        {EXTRA_GATE_TEMPLATES.map((gate) => (
+          <View key={gate.rank} style={v5Styles.gateCard}>
+            <View style={v5Styles.gateRankBadge}>
+              <Text style={v5Styles.gateRankText}>{gate.rank}</Text>
+            </View>
+            <View style={v5Styles.gateInfo}>
+              <Text style={v5Styles.gateName}>{gate.name}</Text>
+              <Text style={v5Styles.gateDetails}>
+                ⏱️ {gate.timeLimitMinutes}min · ⚡{gate.rewardXP} XP · 🪙{gate.rewardCoins} SC
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </SystemPanel>
+  );
+}
+
 const styles = StyleSheet.create({
   systemPanel: {
     position: "relative",
@@ -982,7 +1191,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 2,
     textTransform: "uppercase",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   systemTitle: {
     color: "#c8d4ff",
@@ -990,7 +1199,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 2,
     textTransform: "uppercase",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   rankBody: {
     flexDirection: "row",
@@ -1017,7 +1226,7 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: "900",
     lineHeight: 42,
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   rankBadgeSub: {
     color: HUNTER_COLORS.secondaryText,
@@ -1128,7 +1337,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 1.2,
     textTransform: "uppercase",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   missionTitle: {
     color: HUNTER_COLORS.primaryText,
@@ -1137,7 +1346,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: "right",
     writingDirection: "rtl",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   missionActionIcons: {
     alignItems: "flex-end",
@@ -1211,7 +1420,7 @@ const styles = StyleSheet.create({
     color: HUNTER_COLORS.primaryText,
     fontSize: 13,
     fontWeight: "900",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   penaltyWarning: {
     flexDirection: "row",
@@ -1228,7 +1437,7 @@ const styles = StyleSheet.create({
     color: "#ff3b30",
     fontSize: 12,
     fontWeight: "bold",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   countdownBadge: {
     flexDirection: "row",
@@ -1297,7 +1506,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 1,
     textAlign: "center",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   bossButton: {
     minHeight: 48,
@@ -1822,7 +2031,7 @@ const profileStyles = StyleSheet.create({
     color: HUNTER_COLORS.primaryText,
     fontSize: 17,
     fontWeight: "900",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   statChipLabel: {
     color: HUNTER_COLORS.secondaryText,
@@ -1845,7 +2054,7 @@ const profileStyles = StyleSheet.create({
     color: "#f6c343",
     fontSize: 10,
     fontWeight: "800",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   statSectionHeader: {
     borderBottomWidth: 1,
@@ -1859,7 +2068,7 @@ const profileStyles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 2,
     textTransform: "uppercase",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
 });
 
@@ -1972,14 +2181,14 @@ const missionStyles = StyleSheet.create({
     color: "#00e5ff",
     fontSize: 12,
     fontWeight: "900",
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   doneLabel: {
     color: HUNTER_COLORS.success,
     fontSize: 12,
     fontWeight: "900",
     letterSpacing: 2,
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
   },
   progressRow: {
     flexDirection: "row",
@@ -1992,7 +2201,7 @@ const missionStyles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "900",
     letterSpacing: 1,
-    fontFamily: Platform.select({ ios: "Courier New", default: "monospace" }),
+    fontFamily: "Orbitron",
     minWidth: 80,
   },
   progressTrack: {
@@ -2006,5 +2215,277 @@ const missionStyles = StyleSheet.create({
     height: "100%",
     borderRadius: 3,
     backgroundColor: HUNTER_COLORS.success,
+  },
+});
+
+// ── V5 System Styles ──────────────────────────────────────────────────────
+const v5Styles = StyleSheet.create({
+  // Shadow Army
+  shadowGrid: { gap: spacing.sm },
+  shadowCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(0, 229, 255, 0.3)",
+    backgroundColor: "rgba(13, 20, 51, 0.85)",
+    padding: spacing.md,
+    shadowColor: "#00e5ff",
+    shadowOpacity: Platform.OS === "ios" ? 0.25 : 0,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  shadowCardArisen: {
+    borderColor: "#00e5ff",
+    backgroundColor: "rgba(0, 229, 255, 0.08)",
+    shadowOpacity: Platform.OS === "ios" ? 0.6 : 0,
+  },
+  shadowCardLocked: {
+    borderColor: "rgba(107, 125, 179, 0.2)",
+    opacity: 0.55,
+  },
+  shadowIcon: { fontSize: 32, width: 44, textAlign: "center" },
+  shadowInfo: { flex: 1, gap: 2 },
+  shadowName: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 16,
+    fontWeight: "900",
+    textAlign: "right",
+    writingDirection: "rtl",
+  },
+  shadowTitle: {
+    color: "#00e5ff",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    fontFamily: "Orbitron",
+  },
+  shadowPassive: {
+    color: HUNTER_COLORS.success,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  shadowRequirement: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  shadowLocked: { color: HUNTER_COLORS.secondaryText },
+  arisenBadge: {
+    color: "#00e5ff",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    fontFamily: "Orbitron",
+  },
+  ariseBadge: {
+    color: "#ff6b35",
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 1,
+    fontFamily: "Orbitron",
+  },
+  lockedBadge: { fontSize: 18, opacity: 0.5 },
+
+  // Skill Tree
+  skillGrid: { gap: spacing.sm },
+  skillPointsBadge: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(255, 214, 10, 0.5)",
+    backgroundColor: "rgba(255, 214, 10, 0.08)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  skillPointsText: {
+    color: "#ffd60a",
+    fontSize: 13,
+    fontWeight: "900",
+    fontFamily: "Orbitron",
+  },
+  skillCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(0, 229, 255, 0.25)",
+    backgroundColor: "rgba(13, 20, 51, 0.85)",
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  skillHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  skillIcon: { fontSize: 24 },
+  skillNameBlock: { flex: 1 },
+  skillName: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    fontFamily: "Orbitron",
+  },
+  skillNameAr: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "right",
+    writingDirection: "rtl",
+  },
+  skillLevel: {
+    color: "#00e5ff",
+    fontSize: 13,
+    fontWeight: "900",
+    fontFamily: "Orbitron",
+  },
+  skillBar: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(74, 108, 247, 0.15)",
+    overflow: "hidden",
+  },
+  skillBarFill: {
+    height: "100%",
+    borderRadius: 3,
+    backgroundColor: "#00e5ff",
+  },
+  skillDesc: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  upgradeHint: {
+    alignSelf: "flex-start",
+    borderRadius: 6,
+    backgroundColor: "rgba(255, 107, 53, 0.15)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 107, 53, 0.4)",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  upgradeText: {
+    color: "#ff6b35",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1,
+    fontFamily: "Orbitron",
+  },
+
+  // Legendary Arsenal
+  legendaryGrid: { gap: spacing.sm },
+  legendaryCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(108, 99, 255, 0.3)",
+    backgroundColor: "rgba(13, 20, 51, 0.85)",
+    padding: spacing.md,
+  },
+  legendaryOwned: {
+    borderColor: "rgba(108, 99, 255, 0.8)",
+    backgroundColor: "rgba(108, 99, 255, 0.06)",
+  },
+  legendaryEquipped: {
+    borderColor: "#00e5ff",
+    backgroundColor: "rgba(0, 229, 255, 0.08)",
+    shadowColor: "#00e5ff",
+    shadowOpacity: Platform.OS === "ios" ? 0.5 : 0,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  legendaryLocked: {
+    borderColor: "rgba(107, 125, 179, 0.15)",
+    opacity: 0.5,
+  },
+  legendaryIcon: { fontSize: 30, width: 44, textAlign: "center" },
+  legendaryInfo: { flex: 1, gap: 2 },
+  legendaryName: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 15,
+    fontWeight: "900",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+    fontFamily: "Orbitron",
+  },
+  legendaryNameAr: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "right",
+    writingDirection: "rtl",
+  },
+  legendaryBonus: {
+    color: "#00e5ff",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  legendaryCost: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  legendaryCostReady: {
+    color: "#f6c343",
+  },
+  equippedBadge: {
+    color: "#00e5ff",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    fontFamily: "Orbitron",
+  },
+  ownedBadge: {
+    color: HUNTER_COLORS.success,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    fontFamily: "Orbitron",
+  },
+
+  // Extra Gates
+  gateGrid: { gap: spacing.sm },
+  gateCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(0, 229, 255, 0.25)",
+    backgroundColor: "rgba(13, 20, 51, 0.85)",
+    padding: spacing.md,
+  },
+  gateRankBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "#00e5ff",
+    backgroundColor: "rgba(0, 229, 255, 0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gateRankText: {
+    color: "#00e5ff",
+    fontSize: 18,
+    fontWeight: "900",
+    fontFamily: "Orbitron",
+  },
+  gateInfo: { flex: 1, gap: 2 },
+  gateName: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 14,
+    fontWeight: "800",
+    textAlign: "right",
+    writingDirection: "rtl",
+  },
+  gateDetails: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 11,
+    fontWeight: "700",
   },
 });

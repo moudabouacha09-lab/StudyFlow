@@ -4,6 +4,10 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Platform, Text, TextInput } from "react-native";
+import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
+
+SplashScreen.preventAutoHideAsync();
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
 import {
@@ -53,6 +57,10 @@ function applyGlobalTypography() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    Orbitron: require("../assets/fonts/Orbitron-Bold.ttf"),
+  });
+  
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -63,6 +71,12 @@ export default function RootLayout() {
     initManusRuntime();
     applyGlobalTypography();
   }, []);
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      SplashScreen.hideAsync();
+    }
+  }, [fontsLoaded]);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
     setInsets(metrics.insets);
@@ -108,6 +122,10 @@ export default function RootLayout() {
       </StudyDataProvider>
     </GestureHandlerRootView>
   );
+
+  if (!fontsLoaded) {
+    return null;
+  }
 
   if (Platform.OS === "web") {
     return (

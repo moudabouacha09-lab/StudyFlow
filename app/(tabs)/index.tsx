@@ -11,7 +11,11 @@ import { AppScreen } from "@/components/app-screen";
 import {
   BossBattlePanel,
   DailyMissionsPanel,
+  ExtraGatesPanel,
   HunterRankCard,
+  LegendaryArsenalPanel,
+  ShadowArmyPanel,
+  SkillTreePanel,
   WeeklyChallengesPanel,
 } from "@/components/hunter/hunter-system-ui";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
@@ -52,42 +56,20 @@ const MOTIVATIONAL_QUOTES = [
   "ركز على هدفك، الوقت لا يرحم ⏳",
   "كل مسألة حللتها اليوم هي ثقة إضافية يوم الامتحان 💡",
   "المذاكرة بتعب أحسن من البكاء بندم 😤",
-  "أنت لم تصل لهنا بالصدفة، واصل المشوار 🚀",
-  "الفجر وقت الأبطال، قم وذاكر ⭐",
-  "كل يوم تتقدم فيه هو يوم أقل على النجاح 📅",
-  "لا تقارن نفسك بغيرك، قارنها بأمسك 🪞",
-  "الصبر مفتاح الفرج، وأنت على الطريق الصح 🗝️",
-  "عقلك أقوى من أي كتاب، استخدمه جيداً 🧠",
-  "الليلة التي تنام فيها مرتاح الضمير تستحق الدراسة 🌙",
-  "النجاح حليف من يستمر لا من يتوقف 🏆",
-  "فيزياء اليوم، راحة الغد 🔬",
-  "أنت بطل الباك قبل أن تدخل القاعة 👑",
-  "كل صفحة تقرأها تقربك من حلمك 📖",
+  "أنت لم تصل لهنا بالصدفة، واص�💪",
 ];
 
-const formatProgress = (value: number) => {
-  if (value <= 0) {
-    return "0";
-  }
-
-  if (value < 10) {
-    return value.toFixed(1);
-  }
-
-  return Math.round(value).toString();
-};
-
-function getDayOfYear(date: Date) {
-  const startOfYear = new Date(date.getFullYear(), 0, 0);
-  const diff = date.getTime() - startOfYear.getTime();
-  return Math.floor(diff / 86400000);
-}
-
-export default function HomeScreen() {
+export default function TabIndex() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const { isReady, subjectsOverview, analytics, coach } = useStudyData();
-  const { isReady: isHunterReady, syncSubjectProgressAchievement } = useHunter();
+  const formatProgress = (val: number) => Math.round(val);
+  const getDayOfYear = (date: Date) => {
+    const start = new Date(date.getFullYear(), 0, 0);
+    const diff = (date.getTime() - start.getTime()) + ((start.getTimezoneOffset() - date.getTimezoneOffset()) * 60 * 1000);
+    return Math.floor(diff / 86400000);
+  };
+  const { isReady: isHunterReady, syncSubjectProgressAchievement, profile } = useHunter();
   const { isReady: isPlanningReady, isInitialized: isPlanningInitialized, overview: planningOverview } = usePlanning();
   const stackCards = width < 390;
   const today = new Date();
@@ -127,6 +109,11 @@ export default function HomeScreen() {
       ? "اليوم هو اليوم! أنت جاهز 💪"
       : `باقي ${Math.max(daysRemaining, 0)} يوم على الباكالوريا 🎓`;
   const displayStreakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
+
+  const availableGatesCount = isHunterReady ? profile.extraGates.filter(gate => 
+    gate.availableAt && new Date(gate.availableAt) <= today && !gate.completedAt && 
+    (!gate.expiresAt || new Date(gate.expiresAt) > today)
+  ).length : 0;
 
   useEffect(() => {
     if (isReady && subjectsOverview.length === 0) {
@@ -168,12 +155,23 @@ export default function HomeScreen() {
 
         <HunterRankCard />
 
+        {availableGatesCount > 0 && (
+          <View style={[styles.quoteCard, { borderColor: "#00e5ff", backgroundColor: "rgba(0, 229, 255, 0.1)" }]}>
+            <View style={styles.quoteHeader}>
+              <MaterialCommunityIcons name="gate" size={20} color="#00e5ff" />
+              <Text style={[styles.quoteLabel, { color: "#00e5ff", fontFamily: "Orbitron" }]}>NEW GATE AVAILABLE 🚪</Text>
+            </View>
+            <Text style={{ color: "#c8d4ff", fontSize: 14, fontWeight: "700" }}>
+              {availableGatesCount} extra gate(s) detected. Check the Extra Gates panel below.
+            </Text>
+          </View>
+        )}
+
         <View style={[styles.topCardsRow, stackCards && styles.stackColumn]}>
           <AppCard style={[styles.topCard, { backgroundColor: countdownTint }]}>
             <View style={styles.topCardHeader}>
               <MaterialCommunityIcons name="calendar-clock-outline" size={22} color={countdownColor} />
-              <Text style={[styles.topCardLabel, { color: countdownColor }]}>Countdown</Text>
-            </View>
+              <Text style={[styles.topCardLabel, { color: countdownColor }]}>Countdown</Text>            </View>
             <Text style={[styles.topCardValue, styles.arabicText]}>{displayCountdownMessage}</Text>
           </AppCard>
 
@@ -231,6 +229,14 @@ export default function HomeScreen() {
         <WeeklyChallengesPanel />
 
         <BossBattlePanel />
+
+        <ShadowArmyPanel />
+
+        <SkillTreePanel />
+
+        <LegendaryArsenalPanel />
+
+        <ExtraGatesPanel />
 
         <AppCard>
           <AppSectionHeader

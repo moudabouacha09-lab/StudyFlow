@@ -30,10 +30,12 @@ import { usePlanning } from "@/app/context/planning-context";
 import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
 import {
   ACHIEVEMENT_XP_REWARD,
+  COIN_REWARDS,
   DAILY_MISSION_COUNT,
   HUNTER_ACHIEVEMENTS,
   HUNTER_EQUIPMENT,
   HUNTER_PROFILE_STORAGE_KEY,
+  SKILL_POINTS_DAILY,
   addHunterXP,
   addHunterCoins,
   calculateAwardedXP,
@@ -57,7 +59,16 @@ import {
   type HunterPenaltyRecord,
   type HunterProfile,
   type HunterRank,
+  type LegendaryWeaponId,
   type RankState,
+  type ShadowSoldierId,
+  type SkillId,
+  EXTRA_GATE_TEMPLATES,
+  type ExtraGate,
+  LEGENDARY_WEAPONS,
+  SHADOW_ARMY_DEFINITIONS,
+  SKILL_DEFINITIONS,
+  deductHunterCoins,
 } from "@/lib/hunter-system";
 import { Fonts } from "@/lib/_core/theme";
 
@@ -113,6 +124,9 @@ type HunterContextType = {
   resetTodayDailyMissions: () => Promise<void>;
   resetHunterAchievementsAndTrophies: () => Promise<void>;
   resetFullHunterProfile: () => Promise<void>;
+  ariseShadow: (soldierId: ShadowSoldierId) => Promise<void>;
+  upgradeSkill: (skillId: SkillId) => Promise<void>;
+  purchaseLegendaryWeapon: (weaponId: LegendaryWeaponId) => Promise<void>;
 };
 
 const HunterContext = createContext<HunterContextType | undefined>(undefined);
@@ -145,8 +159,9 @@ function awardXP(
   profile: HunterProfile,
   baseXP: number,
   source: "daily" | "weekly" | "boss" | "achievement",
+  event?: string
 ) {
-  const awardedXP = calculateAwardedXP(profile, baseXP, source);
+  const awardedXP = calculateAwardedXP(profile, baseXP, source, event);
   let nextProfile = addHunterXP(profile, awardedXP);
   if (source === "daily") {
     nextProfile = {
@@ -296,7 +311,7 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
   const baseXP = mission.event === "early" && hasEquipment(profile, "system_watch")
     ? mission.xp + 10
     : mission.xp;
-  const xpResult = awardXP(profile, baseXP, "daily");
+  const xpResult = awardXP(profile, baseXP, "daily", mission.event);
   let nextProfile = {
     ...addHunterCoins(xpResult.profile, mission.coins || 0),
     dailyMissions: xpResult.profile.dailyMissions.map((entry) =>
@@ -359,6 +374,8 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
     nextProfile = {
       ...nextProfile,
       claimedBonuses: [...nextProfile.claimedBonuses, clearanceKey],
+      coins: nextProfile.coins + COIN_REWARDS.fullClear,
+      skillPoints: nextProfile.skillPoints + SKILL_POINTS_DAILY,
       stats: {
         ...nextProfile.stats,
         fullClearanceStreak,
@@ -822,6 +839,25 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         timeTakenSeconds,
         weekKey: currentProfile.bossBattle.weekKey,
       };
+      const gateTemplate = EXTRA_GATE_TEMPLATES[Math.floor(Math.random() * EXTRA_GATE_TEMPLATES.length)];
+      const cooldownHours = { E: 6, D: 8, C: 12, B: 16 }[gateTemplate.rank] ?? 8;
+      const availableAt = new Date(now.getTime() + cooldownHours * 3600000);
+      const expiresAt = new Date(availableAt.getTime() + 24 * 3600000);
+
+      const newGate: ExtraGate = {
+        id: createEventId("gate"),
+        rank: gateTemplate.rank,
+        name: gateTemplate.name,
+        timeLimitMinutes: gateTemplate.timeLimitMinutes,
+        rewardXP: gateTemplate.rewardXP,
+        rewardCoins: gateTemplate.rewardCoins,
+        subject: "General",
+        active: false,
+        completedAt: null,
+        availableAt: availableAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      };
+
       const preAwardProfile = {
         ...currentProfile,
         weeklyBossDefeated: true,
@@ -835,6 +871,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           trophy,
           ...currentProfile.bossTrophies.filter((entry) => entry.id !== trophy.id),
         ],
+        extraGates: [...currentProfile.extraGates, newGate],
         stats: {
           ...currentProfile.stats,
           totalBossesDefeated: currentProfile.stats.totalBossesDefeated + 1,
@@ -842,7 +879,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         },
       };
       const xp = awardXP(preAwardProfile, currentProfile.bossBattle.rewardXP, "boss");
-      const coinReward = currentProfile.bossBattle.rewardXP > 400 ? 300 : 200;
+      const coinReward = COIN_REWARDS.boss;
       return {
         profile: addHunterCoins(xp.profile, coinReward),
         awardedXP: xp.awardedXP,
@@ -944,6 +981,76 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     setRankBurst({ id: createEventId("rank-reset"), rank: "E", direction: "down" });
   }, [emitProfileEvents]);
 
+  const ariseShadow = useCallback(
+    async (soldierId: ShadowSoldierId) => {
+      await commitProfile((currentProfile, now) => {
+        const soldier = currentProfile.shadowArmy.find((s) => s.id === soldierId);
+        if (!soldier || soldier.arisen) return { profile: currentProfile, awardedXP: 0 };
+        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
+        if (!def) return { profile: currentProfile, awardedXP: 0 };
+        if (currentProfile.stats.totalBossesDefeated < def.requiredBossKills || currentProfile.coins < def.requiredCoins) {
+          return { profile: currentProfile, awardedXP: 0 };
+        }
+        return {
+          profile: deductHunterCoins({
+            ...currentProfile,
+            shadowArmy: currentProfile.shadowArmy.map((s) =>
+              s.id === soldierId ? { ...s, arisen: true, arisenAt: now.toISOString() } : s,
+            ),
+          }, def.requiredCoins),
+          awardedXP: 0,
+          label: "SHADOW ARISE",
+        };
+      });
+      void playSystemSound("shadow_arise");
+    },
+    [commitProfile],
+  );
+
+  const upgradeSkill = useCallback(
+    async (skillId: SkillId) => {
+      await commitProfile((currentProfile) => {
+        const skill = currentProfile.skills.find((s) => s.id === skillId);
+        if (!skill || skill.level >= skill.maxLevel) return { profile: currentProfile, awardedXP: 0 };
+        const spCost = skill.level + 1;
+        if (currentProfile.skillPoints < spCost) return { profile: currentProfile, awardedXP: 0 };
+        return {
+          profile: {
+            ...currentProfile,
+            skillPoints: currentProfile.skillPoints - spCost,
+            skills: currentProfile.skills.map((s) =>
+              s.id === skillId ? { ...s, level: s.level + 1 } : s,
+            ),
+          },
+          awardedXP: 0,
+          label: "SKILL UP",
+        };
+      });
+    },
+    [commitProfile],
+  );
+
+  const purchaseLegendaryWeapon = useCallback(
+    async (weaponId: LegendaryWeaponId) => {
+      await commitProfile((currentProfile) => {
+        if (currentProfile.legendaryWeapons.includes(weaponId)) return { profile: currentProfile, awardedXP: 0 };
+        const weapon = LEGENDARY_WEAPONS.find((w) => w.id === weaponId);
+        if (!weapon || currentProfile.coins < weapon.cost) return { profile: currentProfile, awardedXP: 0 };
+        return {
+          profile: deductHunterCoins({
+            ...currentProfile,
+            legendaryWeapons: [...currentProfile.legendaryWeapons, weaponId],
+            equippedLegendary: weaponId,
+          }, weapon.cost),
+          awardedXP: 0,
+          label: "ARSENAL",
+        };
+      });
+      void playSystemSound("shadow_arise");
+    },
+    [commitProfile],
+  );
+
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
     const dailyXPCap = getDailyXPCap(profile);
@@ -976,16 +1083,21 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       resetTodayDailyMissions,
       resetHunterAchievementsAndTrophies,
       resetFullHunterProfile,
+      ariseShadow,
+      upgradeSkill,
+      purchaseLegendaryWeapon,
     }),
     [
       addDailyMission,
       advanceWeeklyMission,
+      ariseShadow,
       completeDailyMission,
       completeWeeklyMission,
       defeatBoss,
       deleteDailyMission,
       isReady,
       profile,
+      purchaseLegendaryWeapon,
       recordEarlyStudyLog,
       resetFullHunterProfile,
       resetHunterAchievementsAndTrophies,
@@ -994,6 +1106,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       summary,
       syncSubjectProgressAchievement,
       updateDailyMission,
+      upgradeSkill,
     ],
   );
 

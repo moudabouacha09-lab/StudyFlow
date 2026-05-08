@@ -147,6 +147,12 @@ export type HunterProfile = {
   claimedAchievementRewards: HunterAchievementId[];
   penaltyHistory: HunterPenaltyRecord[];
   shadowArmorSkipWeek: string | null;
+  shadowArmy: ShadowSoldier[];
+  skills: HunterSkill[];
+  skillPoints: number;
+  legendaryWeapons: LegendaryWeaponId[];
+  equippedLegendary: LegendaryWeaponId | null;
+  extraGates: ExtraGate[];
 };
 
 export type RankDefinition = {
@@ -191,7 +197,7 @@ export type AchievementDefinition = {
 export const HUNTER_PROFILE_STORAGE_KEY = "hunterProfile";
 export const BASE_DAILY_XP_CAP = 500;
 export const ACHIEVEMENT_XP_REWARD = 50;
-export const DAILY_MISSION_COUNT = 3;
+export const DAILY_MISSION_COUNT = 5;
 
 const DAY_IN_MS = 86400000;
 
@@ -217,7 +223,7 @@ export function validateDailyMissions(
   missions: HunterMission[],
 ): { valid: boolean; error: string | null } {
   if (missions.length < DAILY_MISSION_COUNT) {
-    return { valid: false, error: "يجب أن يكون لديك 3 مهام على الأقل | At least 3 tasks required" };
+    return { valid: false, error: "يجب أن يكون لديك 5 مهام على الأقل | At least 5 tasks required" };
   }
   return { valid: true, error: null };
 }
@@ -402,6 +408,130 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
     bonus: "Double XP on boss fights",
     description: "يضاعف قوتك في المعارك الكبرى",
   },
+];
+
+// ── V5 Coin Reward Constants ──────────────────────────────────────────────
+export const COIN_REWARDS = {
+  daily: 15,
+  fullClear: 50,
+  weekly: 100,
+  boss: 200,
+} as const;
+
+// ── V5 Shadow Army Definitions ───────────────────────────────────────────
+export type ShadowSoldierId =
+  | "kasaka"
+  | "iron"
+  | "tank"
+  | "igris"
+  | "greed"
+  | "kaisel"
+  | "beru"
+  | "bellion";
+
+export type ShadowSoldier = {
+  id: ShadowSoldierId;
+  name: string;
+  title: string;
+  icon: string;
+  requiredBossKills: number;
+  requiredCoins: number;
+  passive: string;
+  arisen: boolean;
+  arisenAt: string | null;
+};
+
+export const SHADOW_ARMY_DEFINITIONS: Omit<ShadowSoldier, "arisen" | "arisenAt">[] = [
+  { id: "kasaka", name: "كاساكا", title: "Kasaka the Poison Fang", icon: "🐍", requiredBossKills: 1, requiredCoins: 100, passive: "+5% XP on Science missions" },
+  { id: "iron", name: "أيرون", title: "Iron the Steadfast", icon: "🛡️", requiredBossKills: 2, requiredCoins: 200, passive: "Reduce daily penalty by 10%" },
+  { id: "tank", name: "تانك", title: "Tank the Wall", icon: "🪨", requiredBossKills: 3, requiredCoins: 300, passive: "+1 penalty skip per month" },
+  { id: "igris", name: "إغريس", title: "Igris the Crimson Knight", icon: "⚔️", requiredBossKills: 5, requiredCoins: 500, passive: "+10% XP on all missions" },
+  { id: "greed", name: "غريد", title: "Greed the Armored", icon: "💰", requiredBossKills: 7, requiredCoins: 700, passive: "+15% Coin rewards" },
+  { id: "kaisel", name: "كايسل", title: "Kaisel the Sky Dragon", icon: "🐉", requiredBossKills: 10, requiredCoins: 1000, passive: "+20% boss fight XP" },
+  { id: "beru", name: "بيرو", title: "Beru the Ant King", icon: "🐜", requiredBossKills: 15, requiredCoins: 1500, passive: "+25% XP on everything" },
+  { id: "bellion", name: "بيليون", title: "Bellion the Grand Marshal", icon: "👑", requiredBossKills: 20, requiredCoins: 2500, passive: "Double full-clearance bonus" },
+];
+
+// ── V5 Skill Tree Definitions ────────────────────────────────────────────
+export type SkillId =
+  | "focus"
+  | "memory"
+  | "speed_reading"
+  | "discipline"
+  | "consistency"
+  | "endurance";
+
+export type HunterSkill = {
+  id: SkillId;
+  name: string;
+  nameAr: string;
+  icon: string;
+  level: number;
+  maxLevel: number;
+  description: string;
+};
+
+export const SKILL_DEFINITIONS: Omit<HunterSkill, "level">[] = [
+  { id: "focus", name: "Focus", nameAr: "التركيز", icon: "🎯", maxLevel: 10, description: "+2% XP per level on daily missions" },
+  { id: "memory", name: "Memory", nameAr: "الذاكرة", icon: "🧠", maxLevel: 10, description: "+2% XP per level on weekly missions" },
+  { id: "speed_reading", name: "Speed Reading", nameAr: "القراءة السريعة", icon: "📖", maxLevel: 10, description: "+5 Coins per level on mission completion" },
+  { id: "discipline", name: "Discipline", nameAr: "الانضباط", icon: "⚡", maxLevel: 10, description: "-3% penalty per level" },
+  { id: "consistency", name: "Consistency", nameAr: "الاستمرارية", icon: "🔥", maxLevel: 10, description: "+1 streak protection per 5 levels" },
+  { id: "endurance", name: "Endurance", nameAr: "التحمل", icon: "💪", maxLevel: 10, description: "+50 daily XP cap per level" },
+];
+
+export const SKILL_POINTS_DAILY = 4;
+export const SKILL_POINTS_WEEKLY = 8;
+
+// ── V5 Extra Gate Definitions ────────────────────────────────────────────
+export type ExtraGateRank = "E" | "D" | "C" | "B";
+
+export type ExtraGate = {
+  id: string;
+  rank: ExtraGateRank;
+  name: string;
+  timeLimitMinutes: number;
+  rewardXP: number;
+  rewardCoins: number;
+  subject: string;
+  active: boolean;
+  completedAt: string | null;
+  expiresAt: string | null;
+  availableAt: string | null;
+};
+
+export const EXTRA_GATE_TEMPLATES: { rank: ExtraGateRank; name: string; timeLimitMinutes: number; rewardXP: number; rewardCoins: number }[] = [
+  { rank: "E", name: "بوابة E: تمرين سريع", timeLimitMinutes: 30, rewardXP: 50, rewardCoins: 25 },
+  { rank: "D", name: "بوابة D: مراجعة درس", timeLimitMinutes: 45, rewardXP: 80, rewardCoins: 40 },
+  { rank: "C", name: "بوابة C: حل موضوع", timeLimitMinutes: 60, rewardXP: 120, rewardCoins: 60 },
+  { rank: "B", name: "بوابة B: تحدي الزمن", timeLimitMinutes: 90, rewardXP: 200, rewardCoins: 100 },
+];
+
+// ── V5 Legendary Weapons (Coin-Purchased Arsenal) ────────────────────────
+export type LegendaryWeaponId =
+  | "knight_killer"
+  | "demon_king_longsword"
+  | "kamish_wrath"
+  | "ashborn_sword"
+  | "shadow_sovereign_blade";
+
+export type LegendaryWeapon = {
+  id: LegendaryWeaponId;
+  name: string;
+  nameAr: string;
+  icon: string;
+  cost: number;
+  bonus: string;
+  multiplier: number;
+  description: string;
+};
+
+export const LEGENDARY_WEAPONS: LegendaryWeapon[] = [
+  { id: "knight_killer", name: "Knight Killer", nameAr: "قاتل الفرسان", icon: "🗡️", cost: 500, bonus: "+10% XP on daily missions", multiplier: 1.10, description: "سيف صُنع لاصطياد الفرسان الأقوياء" },
+  { id: "demon_king_longsword", name: "Demon King's Longsword", nameAr: "سيف ملك الشياطين", icon: "⚔️", cost: 1200, bonus: "+20% XP on boss fights", multiplier: 1.20, description: "سلاح ملك الشياطين بالا" },
+  { id: "kamish_wrath", name: "Kamish's Wrath", nameAr: "غضب كاميش", icon: "🐉", cost: 2000, bonus: "+25% Coin rewards", multiplier: 1.25, description: "مصنوع من ناب أقوى تنين" },
+  { id: "ashborn_sword", name: "Ashborn's Sword", nameAr: "سيف آشبورن", icon: "🌑", cost: 3500, bonus: "+30% XP on everything", multiplier: 1.30, description: "سلاح ملك الظلال الأصلي" },
+  { id: "shadow_sovereign_blade", name: "Shadow Sovereign Blade", nameAr: "نصل ملك الظلال", icon: "👑", cost: 5000, bonus: "+50% XP on everything", multiplier: 1.50, description: "لا يحمله إلا من أيقظ جميع الظلال" },
 ];
 
 export const HUNTER_ACHIEVEMENTS: AchievementDefinition[] = [
@@ -766,27 +896,43 @@ function createDailyMission(
 export function createDefaultDailyMissions(dateKey: string, rankXP: number = 0): HunterMission[] {
   const rank = getRankState(rankXP).rank;
   const isHighRank = ["A", "S", "SS", "SSS"].includes(rank);
-  const xpScale = isHighRank ? 150 : 80;
-  const coinScale = isHighRank ? 30 : 20;
+  const xpScale = isHighRank ? 120 : 70;
+
+  const day = new Date(`${dateKey}T00:00:00`).getDay();
+  const subjects = AUTO_SCHEDULE[day] ?? AUTO_SCHEDULE[1];
 
   return [
     {
-      ...createDailyMission(dateKey, 0, "Any", xpScale, "auto", undefined, "التحمل: ادرس ساعتين | Endurance: Study 2 Hours"),
-      coins: coinScale,
+      ...createDailyMission(dateKey, 0, subjects[0], xpScale, "auto", undefined, `حل موضوع ${subjects[0]} باك أو 5 تمارين`),
+      coins: COIN_REWARDS.daily,
+      event: getMissionEventForSubject(subjects[0]),
+      icon: getMissionIcon(subjects[0], getMissionEventForSubject(subjects[0])),
+      accentColor: getMissionAccent(getMissionEventForSubject(subjects[0])),
+    },
+    {
+      ...createDailyMission(dateKey, 1, subjects[1], xpScale, "auto", undefined, `مراجعة درس ${subjects[1]} كامل`),
+      coins: COIN_REWARDS.daily,
+      event: getMissionEventForSubject(subjects[1]),
+      icon: getMissionIcon(subjects[1], getMissionEventForSubject(subjects[1])),
+      accentColor: getMissionAccent(getMissionEventForSubject(subjects[1])),
+    },
+    {
+      ...createDailyMission(dateKey, 2, subjects[2], xpScale, "auto", undefined, `حل تمارين ${subjects[2]} متنوعة`),
+      coins: COIN_REWARDS.daily,
+      event: getMissionEventForSubject(subjects[2]),
+      icon: getMissionIcon(subjects[2], getMissionEventForSubject(subjects[2])),
+      accentColor: getMissionAccent(getMissionEventForSubject(subjects[2])),
+    },
+    {
+      ...createDailyMission(dateKey, 3, "Any", xpScale + 20, "auto", undefined, "التحمل: ادرس ساعتين متواصلتين | Endurance: Study 2 Hours"),
+      coins: COIN_REWARDS.daily,
       event: "hours",
       icon: "⏱️",
       accentColor: getMissionAccent("hours"),
     },
     {
-      ...createDailyMission(dateKey, 1, "Any", xpScale + 20, "auto", undefined, "الكثافة: 3 بومودورو متواصلة | Intensity: 3 Unbroken Pomodoros"),
-      coins: coinScale + 5,
-      event: "physics",
-      icon: "⚡",
-      accentColor: getMissionAccent("physics"),
-    },
-    {
-      ...createDailyMission(dateKey, 2, "Bonus", xpScale - 10, "auto", undefined, "الانضباط: ابدأ قبل 8 صباحاً | Discipline: Start Before 8 AM"),
-      coins: Math.max(0, coinScale - 5),
+      ...createDailyMission(dateKey, 4, "Bonus", xpScale - 10, "auto", undefined, "الانضباط: ابدأ قبل 8 صباحاً | Discipline: Start Before 8 AM"),
+      coins: COIN_REWARDS.daily,
       event: "early",
       icon: "🌙",
       accentColor: getMissionAccent("early"),
@@ -988,6 +1134,12 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
     claimedAchievementRewards: [],
     penaltyHistory: [],
     shadowArmorSkipWeek: null,
+    shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => ({ ...def, arisen: false, arisenAt: null })),
+    skills: SKILL_DEFINITIONS.map((def) => ({ ...def, level: 0 })),
+    skillPoints: 0,
+    legendaryWeapons: [],
+    equippedLegendary: null,
+    extraGates: [],
   };
 }
 
@@ -1210,6 +1362,48 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
     ),
     penaltyHistory: asArray(profile.penaltyHistory).map(sanitizePenalty).filter(Boolean) as HunterPenaltyRecord[],
     shadowArmorSkipWeek: asString(profile.shadowArmorSkipWeek) || null,
+    shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => {
+      const existing = asArray(profile.shadowArmy).find((s: unknown) => asObject(s)?.id === def.id);
+      const obj = asObject(existing);
+      return {
+        ...def,
+        arisen: obj ? asBoolean(obj.arisen, false) : false,
+        arisenAt: obj ? asString(obj.arisenAt) || null : null,
+      };
+    }),
+    skills: SKILL_DEFINITIONS.map((def) => {
+      const existing = asArray(profile.skills).find((s: unknown) => asObject(s)?.id === def.id);
+      const obj = asObject(existing);
+      return {
+        ...def,
+        level: obj ? clamp(asNumber(obj.level, 0), 0, def.maxLevel) : 0,
+      };
+    }),
+    skillPoints: Math.max(0, asNumber(profile.skillPoints, 0)),
+    legendaryWeapons: asArray(profile.legendaryWeapons).map((v: unknown) => asString(v)).filter((id: string) =>
+      LEGENDARY_WEAPONS.some((w) => w.id === id),
+    ) as LegendaryWeaponId[],
+    equippedLegendary: (() => {
+      const val = asString(profile.equippedLegendary);
+      return LEGENDARY_WEAPONS.some((w) => w.id === val) ? val as LegendaryWeaponId : null;
+    })(),
+    extraGates: asArray(profile.extraGates).map((g: unknown) => {
+      const obj = asObject(g);
+      if (!obj) return null;
+      return {
+        id: asString(obj.id),
+        rank: asString(obj.rank, "E") as ExtraGateRank,
+        name: asString(obj.name),
+        timeLimitMinutes: asNumber(obj.timeLimitMinutes, 30),
+        rewardXP: asNumber(obj.rewardXP, 50),
+        rewardCoins: asNumber(obj.rewardCoins, 25),
+        subject: asString(obj.subject, "General"),
+        active: asBoolean(obj.active, false),
+        completedAt: asString(obj.completedAt) || null,
+        expiresAt: asString(obj.expiresAt) || null,
+        availableAt: asString(obj.availableAt) || null,
+      };
+    }).filter(Boolean) as ExtraGate[],
   }, now);
 }
 
@@ -1227,7 +1421,7 @@ export function hasEquipment(profile: HunterProfile, equipmentId: HunterEquipmen
   return getActiveEquipmentIds(profile).includes(equipmentId);
 }
 
-export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekly" | "boss" | "achievement") {
+export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekly" | "boss" | "achievement", event?: string) {
   let multiplier = 1;
   getActiveEquipmentIds(profile).forEach((equipmentId) => {
     const equipment = HUNTER_EQUIPMENT.find((item) => item.id === equipmentId);
@@ -1246,6 +1440,22 @@ export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekl
     multiplier *= 2;
   }
 
+  if (profile.equippedLegendary) {
+    const legendary = LEGENDARY_WEAPONS.find((w) => w.id === profile.equippedLegendary);
+    if (legendary) {
+      if (legendary.id === "knight_killer" && source === "daily") multiplier *= legendary.multiplier;
+      else if (legendary.id === "demon_king_longsword" && source === "boss") multiplier *= legendary.multiplier;
+      else if (["ashborn_sword", "shadow_sovereign_blade"].includes(legendary.id)) multiplier *= legendary.multiplier;
+    }
+  }
+
+  profile.shadowArmy.filter(s => s.arisen).forEach(s => {
+    if (s.id === "kasaka" && event === "science") multiplier *= 1.05;
+    if (s.id === "igris") multiplier *= 1.10;
+    if (s.id === "kaisel" && source === "boss") multiplier *= 1.20;
+    if (s.id === "beru") multiplier *= 1.25;
+  });
+
   return multiplier;
 }
 
@@ -1257,8 +1467,9 @@ export function calculateAwardedXP(
   profile: HunterProfile,
   baseXP: number,
   source: "daily" | "weekly" | "boss" | "achievement",
+  event?: string
 ) {
-  const multiplied = Math.round(baseXP * getXPMultiplier(profile, source));
+  const multiplied = Math.round(baseXP * getXPMultiplier(profile, source, event));
   if (source !== "daily") {
     return multiplied;
   }
@@ -1289,7 +1500,15 @@ export function deductHunterXP(profile: HunterProfile, amount: number) {
 }
 
 export function addHunterCoins(profile: HunterProfile, amount: number): HunterProfile {
-  const safeAmount = Math.max(0, Math.floor(amount));
+  let multiplier = 1;
+  if (profile.shadowArmy.find(s => s.id === "greed")?.arisen) {
+    multiplier *= 1.15;
+  }
+  if (profile.equippedLegendary === "kamish_wrath") {
+    multiplier *= 1.25;
+  }
+  const finalAmount = amount * multiplier;
+  const safeAmount = Math.max(0, Math.floor(finalAmount));
   return {
     ...profile,
     coins: profile.coins + safeAmount,
@@ -1422,10 +1641,14 @@ function applyPenalty(profile: HunterProfile, dateKey: string, reason: "daily" |
     };
   }
 
-  const mitigatedAmount =
+  let mitigatedAmount =
     reason === "daily" && hasEquipment(profile, "hunter_coat")
       ? Math.round(baseAmount * 0.8)
       : baseAmount;
+
+  if (reason === "daily" && profile.shadowArmy.find(s => s.id === "iron")?.arisen) {
+    mitigatedAmount = Math.round(mitigatedAmount * 0.9);
+  }
   const deducted = deductHunterXP(profile, mitigatedAmount);
   const rankAfter = getRankState(deducted.totalXP).rank;
 
