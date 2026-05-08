@@ -111,7 +111,7 @@ export default function TabIndex() {
   const displayStreakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
 
   const availableGatesCount = isHunterReady ? profile.extraGates.filter(gate => 
-    gate.availableAt && new Date(gate.availableAt) <= today && !gate.completedAt && 
+    gate.availableAt && new Date(gate.availableAt) <= today && !gate.active && !gate.completedAt && 
     (!gate.expiresAt || new Date(gate.expiresAt) > today)
   ).length : 0;
 

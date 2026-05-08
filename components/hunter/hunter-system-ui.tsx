@@ -21,12 +21,12 @@ import { spacing } from "@/constants/premium-ui";
 import { Fonts } from "@/lib/_core/theme";
 import {
   DAILY_MISSION_COUNT,
-  EXTRA_GATE_TEMPLATES,
   HUNTER_ACHIEVEMENTS,
   HUNTER_COLORS,
   HUNTER_EQUIPMENT,
   LEGENDARY_WEAPONS,
   SHADOW_ARMY_DEFINITIONS,
+  type ExtraGate,
   formatBossTimer,
   formatCountdownToDate,
   getRankState,
@@ -1126,6 +1126,24 @@ export function LegendaryArsenalPanel() {
 
 // ── V5: Extra Gates Panel ─────────────────────────────────────────────────
 export function ExtraGatesPanel() {
+  const { profile, enterExtraGate, completeExtraGate } = useHunter();
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  const gates = useMemo(
+    () =>
+      [...profile.extraGates].sort((left, right) => {
+        const leftTime = left.availableAt ? new Date(left.availableAt).getTime() : 0;
+        const rightTime = right.availableAt ? new Date(right.availableAt).getTime() : 0;
+        return rightTime - leftTime;
+      }),
+    [profile.extraGates],
+  );
+
   return (
     <SystemPanel>
       <View style={styles.systemHeaderRow}>
@@ -1137,24 +1155,154 @@ export function ExtraGatesPanel() {
       </View>
 
       <View style={v5Styles.gateGrid}>
-        {EXTRA_GATE_TEMPLATES.map((gate) => (
-          <View key={gate.rank} style={v5Styles.gateCard}>
-            <View style={v5Styles.gateRankBadge}>
-              <Text style={v5Styles.gateRankText}>{gate.rank}</Text>
-            </View>
-            <View style={v5Styles.gateInfo}>
-              <Text style={v5Styles.gateName}>{gate.name}</Text>
-              <Text style={v5Styles.gateDetails}>
-                ⏱️ {gate.timeLimitMinutes}min · ⚡{gate.rewardXP} XP · 🪙{gate.rewardCoins} SC
-              </Text>
-            </View>
+        {gates.length === 0 ? (
+          <View style={v5Styles.gateCardEmpty}>
+            <Text style={v5Styles.gateEmptyTitle}>No extra gates unlocked yet.</Text>
+            <Text style={v5Styles.gateEmptyText}>
+              Defeat the Red Gate boss to spawn an extra E, D, C, or B gate.
+            </Text>
           </View>
-        ))}
+        ) : (
+          gates.map((gate) => (
+            <ExtraGateCard
+              key={gate.id}
+              gate={gate}
+              now={now}
+              onEnter={() => void enterExtraGate(gate.id)}
+              onComplete={() => void completeExtraGate(gate.id)}
+            />
+          ))
+        )}
       </View>
     </SystemPanel>
   );
 }
 
+type ExtraGateStatus = "cooldown" | "available" | "active" | "expired" | "completed";
+
+function getExtraGateStatus(gate: ExtraGate, now: Date): ExtraGateStatus {
+  const nowTime = now.getTime();
+  const availableAt = gate.availableAt ? new Date(gate.availableAt).getTime() : null;
+  const expiresAt = gate.expiresAt ? new Date(gate.expiresAt).getTime() : null;
+
+  if (gate.completedAt) {
+    return "completed";
+  }
+
+  if (expiresAt != null && expiresAt <= nowTime) {
+    return "expired";
+  }
+
+  if (gate.active) {
+    return "active";
+  }
+
+  if (availableAt != null && availableAt > nowTime) {
+    return "cooldown";
+  }
+
+  return "available";
+}
+
+function getExtraGateMeta(gate: ExtraGate, now: Date) {
+  const status = getExtraGateStatus(gate, now);
+  const availableAt = gate.availableAt ? new Date(gate.availableAt) : null;
+  const expiresAt = gate.expiresAt ? new Date(gate.expiresAt) : null;
+
+  switch (status) {
+    case "cooldown":
+      return {
+        status,
+        badge: "COOLDOWN",
+        badgeStyle: v5Styles.gateBadgeCooldown,
+        helper: availableAt ? "Opens in " + formatCountdownToDate(availableAt, now) : "Cooling down",
+      };
+    case "active":
+      return {
+        status,
+        badge: "ACTIVE",
+        badgeStyle: v5Styles.gateBadgeActive,
+        helper: expiresAt ? "Clear before " + formatCountdownToDate(expiresAt, now) + " ends" : "Gate entered",
+      };
+    case "completed":
+      return {
+        status,
+        badge: "CLEARED",
+        badgeStyle: v5Styles.gateBadgeCompleted,
+        helper: gate.completedAt
+          ? "Cleared on " + new Date(gate.completedAt).toLocaleString()
+          : "Gate cleared",
+      };
+    case "expired":
+      return {
+        status,
+        badge: "EXPIRED",
+        badgeStyle: v5Styles.gateBadgeExpired,
+        helper: "The gate window has expired.",
+      };
+    case "available":
+    default:
+      return {
+        status: "available" as const,
+        badge: "AVAILABLE",
+        badgeStyle: v5Styles.gateBadgeAvailable,
+        helper: expiresAt ? "Available for " + formatCountdownToDate(expiresAt, now) : "Ready to enter",
+      };
+  }
+}
+
+function ExtraGateCard({
+  gate,
+  now,
+  onEnter,
+  onComplete,
+}: {
+  gate: ExtraGate;
+  now: Date;
+  onEnter: () => void;
+  onComplete: () => void;
+}) {
+  const meta = getExtraGateMeta(gate, now);
+  const canEnter = meta.status === "available";
+  const canComplete = meta.status === "active";
+
+  return (
+    <View
+      style={[
+        v5Styles.gateCard,
+        meta.status === "active" && v5Styles.gateCardActive,
+        meta.status === "completed" && v5Styles.gateCardCompleted,
+        meta.status === "expired" && v5Styles.gateCardExpired,
+      ]}
+    >
+      <View style={v5Styles.gateHeaderRow}>
+        <View style={v5Styles.gateRankBadge}>
+          <Text style={v5Styles.gateRankText}>{gate.rank}</Text>
+        </View>
+        <View style={v5Styles.gateInfo}>
+          <Text style={v5Styles.gateName}>{gate.name}</Text>
+          <Text style={v5Styles.gateDetails}>
+            {gate.timeLimitMinutes}min - {gate.rewardXP} XP - {gate.rewardCoins} SC
+          </Text>
+        </View>
+        <View style={[v5Styles.gateStatusBadge, meta.badgeStyle]}>
+          <Text style={v5Styles.gateStatusText}>{meta.badge}</Text>
+        </View>
+      </View>
+
+      <Text style={v5Styles.gateHelperText}>{meta.helper}</Text>
+
+      <View style={v5Styles.gateActionRow}>
+        {canEnter ? (
+          <AppButton label="Enter Gate" onPress={onEnter} style={v5Styles.gateActionButton} />
+        ) : null}
+        {canComplete ? (
+          <AppButton label="Complete Gate" onPress={onComplete} style={v5Styles.gateActionButton} />
+        ) : null}
+      </View>
+    </View>
+  );
+}
 const styles = StyleSheet.create({
   systemPanel: {
     position: "relative",
@@ -2444,15 +2592,50 @@ const v5Styles = StyleSheet.create({
 
   // Extra Gates
   gateGrid: { gap: spacing.sm },
+  gateCardEmpty: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(107, 125, 179, 0.25)",
+    backgroundColor: "rgba(13, 20, 51, 0.6)",
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  gateEmptyTitle: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 14,
+    fontWeight: "800",
+    fontFamily: "Orbitron",
+  },
+  gateEmptyText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
   gateCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
     borderRadius: 14,
     borderWidth: 1.5,
     borderColor: "rgba(0, 229, 255, 0.25)",
     backgroundColor: "rgba(13, 20, 51, 0.85)",
     padding: spacing.md,
+  },
+  gateCardActive: {
+    borderColor: "rgba(0, 229, 255, 0.8)",
+    backgroundColor: "rgba(0, 229, 255, 0.08)",
+  },
+  gateCardCompleted: {
+    borderColor: "rgba(48, 209, 88, 0.55)",
+    backgroundColor: "rgba(48, 209, 88, 0.08)",
+  },
+  gateCardExpired: {
+    borderColor: "rgba(255, 59, 48, 0.35)",
+    opacity: 0.72,
+  },
+  gateHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
   gateRankBadge: {
     width: 44,
@@ -2483,4 +2666,52 @@ const v5Styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
+  gateStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+  },
+  gateBadgeCooldown: {
+    borderColor: "rgba(246, 195, 67, 0.45)",
+    backgroundColor: "rgba(246, 195, 67, 0.1)",
+  },
+  gateBadgeAvailable: {
+    borderColor: "rgba(0, 229, 255, 0.55)",
+    backgroundColor: "rgba(0, 229, 255, 0.1)",
+  },
+  gateBadgeActive: {
+    borderColor: "rgba(108, 99, 255, 0.55)",
+    backgroundColor: "rgba(108, 99, 255, 0.12)",
+  },
+  gateBadgeCompleted: {
+    borderColor: "rgba(48, 209, 88, 0.55)",
+    backgroundColor: "rgba(48, 209, 88, 0.12)",
+  },
+  gateBadgeExpired: {
+    borderColor: "rgba(255, 59, 48, 0.45)",
+    backgroundColor: "rgba(255, 59, 48, 0.1)",
+  },
+  gateStatusText: {
+    color: HUNTER_COLORS.primaryText,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1,
+    fontFamily: "Orbitron",
+  },
+  gateHelperText: {
+    color: HUNTER_COLORS.secondaryText,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  gateActionRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  gateActionButton: {
+    flex: 1,
+  },
 });
+
+

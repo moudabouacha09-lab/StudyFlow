@@ -116,6 +116,8 @@ type HunterContextType = {
   deleteDailyMission: (missionId: string) => Promise<void>;
   completeWeeklyMission: (missionId: string) => Promise<void>;
   advanceWeeklyMission: (missionId: string, amount?: number) => Promise<void>;
+  enterExtraGate: (gateId: string) => Promise<void>;
+  completeExtraGate: (gateId: string) => Promise<void>;
   startBossBattle: () => Promise<void>;
   defeatBoss: () => Promise<void>;
   recordEarlyStudyLog: (createdAt?: Date) => Promise<void>;
@@ -467,6 +469,26 @@ async function playSystemSound(cue: SystemCue) {
   }
 }
 
+function isExtraGateExpired(gate: ExtraGate, now: Date) {
+  if (gate.completedAt || !gate.expiresAt) {
+    return false;
+  }
+
+  return new Date(gate.expiresAt).getTime() <= now.getTime();
+}
+
+function isExtraGateAvailable(gate: ExtraGate, now: Date) {
+  if (gate.completedAt || isExtraGateExpired(gate, now)) {
+    return false;
+  }
+
+  if (!gate.availableAt) {
+    return true;
+  }
+
+  return new Date(gate.availableAt).getTime() <= now.getTime();
+}
+
 export function HunterProvider({ children }: { children: ReactNode }) {
   const { tasks: planningTasks, isReady: isPlanningReady } = usePlanning();
   const [profile, setProfile] = useState<HunterProfile>(() => createDefaultHunterProfile());
@@ -811,6 +833,68 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const enterExtraGate = useCallback(
+    async (gateId: string) => {
+      await commitProfile((currentProfile, now) => {
+        const gate = currentProfile.extraGates.find((entry) => entry.id === gateId);
+        if (!gate || gate.active || !isExtraGateAvailable(gate, now)) {
+          return { profile: currentProfile, awardedXP: 0 };
+        }
+
+        return {
+          profile: {
+            ...currentProfile,
+            extraGates: currentProfile.extraGates.map((entry) =>
+              entry.id === gateId ? { ...entry, active: true } : entry,
+            ),
+          },
+          awardedXP: 0,
+          label: "EXTRA GATE",
+        };
+      });
+    },
+    [commitProfile],
+  );
+
+  const completeExtraGate = useCallback(
+    async (gateId: string) => {
+      await commitProfile((currentProfile, now) => {
+        const gate = currentProfile.extraGates.find((entry) => entry.id === gateId);
+        if (!gate || !gate.active || gate.completedAt || isExtraGateExpired(gate, now)) {
+          return { profile: currentProfile, awardedXP: 0 };
+        }
+
+        const claimedProfile = {
+          ...currentProfile,
+          extraGates: currentProfile.extraGates.map((entry) =>
+            entry.id === gateId
+              ? {
+                  ...entry,
+                  active: false,
+                  completedAt: now.toISOString(),
+                }
+              : entry,
+          ),
+        };
+        const xp = awardXP(claimedProfile, gate.rewardXP, "weekly");
+        const rewardedProfile = addHunterCoins(xp.profile, gate.rewardCoins);
+
+        return {
+          profile: {
+            ...rewardedProfile,
+            stats: {
+              ...rewardedProfile.stats,
+              totalMissions: rewardedProfile.stats.totalMissions + 1,
+            },
+          },
+          awardedXP: xp.awardedXP,
+          label: "EXTRA GATE",
+        };
+      });
+    },
+    [commitProfile],
+  );
+
   const startBossBattle = useCallback(async () => {
     await commitProfile((currentProfile, now) => {
       if (!isBossWindowOpen(currentProfile, now) || currentProfile.bossBattle.defeated) {
@@ -1093,6 +1177,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       deleteDailyMission,
       completeWeeklyMission,
       advanceWeeklyMission,
+      enterExtraGate,
+      completeExtraGate,
       startBossBattle,
       defeatBoss,
       recordEarlyStudyLog,
@@ -1112,6 +1198,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       completeWeeklyMission,
       defeatBoss,
       deleteDailyMission,
+      enterExtraGate,
+      completeExtraGate,
       isReady,
       profile,
       purchaseLegendaryWeapon,
