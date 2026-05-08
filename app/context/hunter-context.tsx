@@ -67,7 +67,6 @@ import {
   type ExtraGate,
   LEGENDARY_WEAPONS,
   SHADOW_ARMY_DEFINITIONS,
-  SKILL_DEFINITIONS,
   deductHunterCoins,
 } from "@/lib/hunter-system";
 import { Fonts } from "@/lib/_core/theme";

@@ -20,7 +20,6 @@ import { AppButton, AppSectionHeader } from "@/components/premium-ui";
 import { spacing } from "@/constants/premium-ui";
 import { Fonts } from "@/lib/_core/theme";
 import {
-  COIN_REWARDS,
   DAILY_MISSION_COUNT,
   EXTRA_GATE_TEMPLATES,
   HUNTER_ACHIEVEMENTS,
@@ -28,7 +27,6 @@ import {
   HUNTER_EQUIPMENT,
   LEGENDARY_WEAPONS,
   SHADOW_ARMY_DEFINITIONS,
-  SKILL_DEFINITIONS,
   formatBossTimer,
   formatCountdownToDate,
   getRankState,
@@ -39,9 +37,6 @@ import {
   type EquipmentDefinition,
   type HunterMission,
   type HunterWeeklyMission,
-  type LegendaryWeaponId,
-  type ShadowSoldierId,
-  type SkillId,
 } from "@/lib/hunter-system";
 
 function formatXP(value: number) {

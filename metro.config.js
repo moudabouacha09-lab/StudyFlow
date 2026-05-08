@@ -1,16 +1,18 @@
-const { getDefaultConfig } = require("expo/metro-config");
+const { getDefaultConfig: getReactNativeDefaultConfig, mergeConfig } = require("@react-native/metro-config");
+const { getDefaultConfig: getExpoDefaultConfig } = require("expo/metro-config");
 const { withNativeWind } = require("nativewind/metro");
 
-const config = getDefaultConfig(__dirname);
-config.maxWorkers = 1;
-config.transformer = {
-  ...config.transformer,
-  unstable_workerThreads: false,
-};
+/**
+ * Metro configuration
+ * https://reactnative.dev/docs/metro
+ *
+ * @type {import("metro-config").MetroConfig}
+ */
+const config = mergeConfig(
+  getReactNativeDefaultConfig(__dirname),
+  getExpoDefaultConfig(__dirname),
+);
 
 module.exports = withNativeWind(config, {
   input: "./global.css",
-  // Force write CSS to file system instead of virtual modules
-  // This fixes iOS styling issues in development mode
-  forceWriteFileSystem: true,
 });
