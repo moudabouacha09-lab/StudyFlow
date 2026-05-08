@@ -592,10 +592,16 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadProfile = async () => {
-      const sanitized = await loadJsonStorage<HunterProfile>(HUNTER_PROFILE_STORAGE_KEY, {
-        fallback: createDefaultHunterProfile(),
-        sanitize: (value) => sanitizeHunterProfile(value),
-      });
+      let sanitized = createDefaultHunterProfile();
+
+      try {
+        sanitized = await loadJsonStorage<HunterProfile>(HUNTER_PROFILE_STORAGE_KEY, {
+          fallback: createDefaultHunterProfile(),
+          sanitize: (value) => sanitizeHunterProfile(value),
+        });
+      } catch {
+        sanitized = createDefaultHunterProfile();
+      }
 
       if (isMounted) {
         profileRef.current = sanitized;
@@ -624,12 +630,16 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     }
 
     const checkState = () => {
-      const before = profileRef.current;
-      const normalized = finalizeProfile(before, new Date()).profile;
-      if (JSON.stringify(normalized) !== JSON.stringify(before)) {
-        profileRef.current = normalized;
-        setProfile(normalized);
-        emitProfileEvents(before, normalized, 0, "SYSTEM");
+      try {
+        const before = profileRef.current;
+        const normalized = finalizeProfile(before, new Date()).profile;
+        if (JSON.stringify(normalized) !== JSON.stringify(before)) {
+          profileRef.current = normalized;
+          setProfile(normalized);
+          emitProfileEvents(before, normalized, 0, "SYSTEM");
+        }
+      } catch {
+        return;
       }
     };
 
@@ -650,11 +660,16 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     if (!isReady || !isPlanningReady) {
       return;
     }
-    const before = profileRef.current;
-    const synced = syncDailyMissionsWithPlanning(before, planningTasks);
-    if (synced !== before) {
-      profileRef.current = synced;
-      setProfile(synced);
+
+    try {
+      const before = profileRef.current;
+      const synced = syncDailyMissionsWithPlanning(before, planningTasks);
+      if (synced !== before) {
+        profileRef.current = synced;
+        setProfile(synced);
+      }
+    } catch {
+      return;
     }
   }, [isPlanningReady, isReady, planningTasks]);
 

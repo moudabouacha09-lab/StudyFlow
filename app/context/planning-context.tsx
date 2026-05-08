@@ -103,13 +103,21 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadPlanning = async () => {
-      const [storedTasks, initializedEntry] = await Promise.all([
-        loadJsonStorage<PlanningTask[]>(PLANNING_TASKS_STORAGE_KEY, {
-          fallback: [],
-          sanitize: sanitizePlanningTasks,
-        }),
-        loadStringStorage(PLANNING_INITIALIZED_STORAGE_KEY),
-      ]);
+      let storedTasks: PlanningTask[] = [];
+      let initializedEntry: string | null = null;
+
+      try {
+        [storedTasks, initializedEntry] = await Promise.all([
+          loadJsonStorage<PlanningTask[]>(PLANNING_TASKS_STORAGE_KEY, {
+            fallback: [],
+            sanitize: sanitizePlanningTasks,
+          }),
+          loadStringStorage(PLANNING_INITIALIZED_STORAGE_KEY),
+        ]);
+      } catch {
+        storedTasks = [];
+        initializedEntry = null;
+      }
 
       if (!isMounted) {
         return;

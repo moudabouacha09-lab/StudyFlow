@@ -1509,10 +1509,16 @@ export function StudyDataProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     const loadStore = async () => {
-      const loadedStore = await loadJsonStorage<StudyStore>(STORAGE_KEY, {
-        fallback: normalizeStoreForCurrentWeek(defaultStore),
-        sanitize: (value) => normalizeStoreForCurrentWeek(sanitizeStore(value)),
-      });
+      let loadedStore = normalizeStoreForCurrentWeek(defaultStore);
+
+      try {
+        loadedStore = await loadJsonStorage<StudyStore>(STORAGE_KEY, {
+          fallback: normalizeStoreForCurrentWeek(defaultStore),
+          sanitize: (value) => normalizeStoreForCurrentWeek(sanitizeStore(value)),
+        });
+      } catch {
+        loadedStore = normalizeStoreForCurrentWeek(defaultStore);
+      }
 
       if (isMounted) {
         setStore(loadedStore);

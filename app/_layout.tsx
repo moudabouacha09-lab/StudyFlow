@@ -21,7 +21,7 @@ import { Fonts } from "@/constants/theme";
 import { PlanningProvider } from "@/app/context/planning-context";
 import { HunterProvider } from "@/app/context/hunter-context";
 
-SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -57,10 +57,11 @@ function applyGlobalTypography() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Orbitron: require("../assets/fonts/Orbitron-VariableFont_wght.ttf"),
   });
-  
+  const [canRenderApp, setCanRenderApp] = useState(false);
+
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -68,15 +69,37 @@ export default function RootLayout() {
   const [frame, setFrame] = useState<Rect>(initialFrame);
 
   useEffect(() => {
-    initManusRuntime();
-    applyGlobalTypography();
+    try {
+      initManusRuntime();
+      applyGlobalTypography();
+    } catch {}
   }, []);
 
   useEffect(() => {
-    if (fontsLoaded) {
-      SplashScreen.hideAsync();
+    if (!fontsLoaded && !fontError) {
+      return;
     }
-  }, [fontsLoaded]);
+
+    let isMounted = true;
+
+    const finishStartup = async () => {
+      try {
+        await SplashScreen.hideAsync();
+      } catch {
+        // Ignore repeated or unavailable splash-hide calls.
+      } finally {
+        if (isMounted) {
+          setCanRenderApp(true);
+        }
+      }
+    };
+
+    void finishStartup();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [fontError, fontsLoaded]);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
     setInsets(metrics.insets);
@@ -123,7 +146,7 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 
-  if (!fontsLoaded) {
+  if (!canRenderApp) {
     return null;
   }
 
