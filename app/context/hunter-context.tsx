@@ -65,10 +65,13 @@ import {
   type SkillId,
   EXTRA_GATE_TEMPLATES,
   type ExtraGate,
+  type ExtraGateRank,
   LEGENDARY_WEAPONS,
   SHADOW_ARMY_DEFINITIONS,
   deductHunterCoins,
+  createExtraGate,
 } from "@/lib/hunter-system";
+import { BAC_MASTER_PLAN, BAC_MASTER_PLAN_START } from "@/lib/bac-master-plan";
 import { Fonts } from "@/lib/_core/theme";
 
 type XPBurst = {
@@ -678,6 +681,78 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     };
   }, [emitProfileEvents, isReady]);
 
+  // ── Explicit Penalty Check on Open ────────────────────────────────────────
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+
+    const checkPenaltyOnOpen = async () => {
+      try {
+        const todayStr = new Date().toDateString();
+        const todayKey = toHunterDateKey(new Date());
+        const current = profileRef.current;
+
+        // Already showed penalty today → skip
+        if (current.lastPenaltyShownDate === todayStr) {
+          return;
+        }
+
+        // Check if yesterday's missions were incomplete
+        const yesterdayMissionsComplete = current.missionsLastReset === todayKey
+          ? false  // missions just reset = yesterday not completed
+          : current.dailyMissions.every((m) => m.xpAwarded || m.completedAt);
+
+        if (!yesterdayMissionsComplete && current.lastStudyDate !== todayKey) {
+          // Add penalty screen via the existing overlay mechanism
+          setPenaltyBurst({
+            id: `penalty-missed-${Date.now()}`,
+            record: {
+              id: `penalty-missed-${todayKey}`,
+              date: todayKey,
+              xpDeducted: 200,
+              reason: "daily",
+              rankBefore: current.rank,
+              rankAfter: current.rank, // approximated
+              skippedByArmor: false,
+            },
+          });
+
+          // Mark as shown today
+          const nextProfile = {
+            ...current,
+            lastPenaltyShownDate: todayStr,
+          };
+          profileRef.current = nextProfile;
+          setProfile(nextProfile);
+        } else {
+          // Just update the shown date so we don't check again today
+          const nextProfile = {
+            ...current,
+            lastPenaltyShownDate: todayStr,
+          };
+          profileRef.current = nextProfile;
+          setProfile(nextProfile);
+        }
+      } catch {
+        return;
+      }
+    };
+
+    // Run immediately on mount/ready
+    void checkPenaltyOnOpen();
+
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void checkPenaltyOnOpen();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [isReady]);
+
   useEffect(() => {
     if (!isReady || !isPlanningReady) {
       return;
@@ -694,6 +769,140 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       return;
     }
   }, [isPlanningReady, isReady, planningTasks]);
+
+  // ── BAC Master Plan auto-sync (runs once per day) ──────────────────────
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+
+    try {
+      const now = new Date();
+      const todayKey = toHunterDateKey(now);
+      const current = profileRef.current;
+
+      // Only run if missions were just reset today (avoid overriding mid-day)
+      if (current.missionsLastReset !== todayKey) {
+        return;
+      }
+
+      // If missions are already user-edited or completed, do not override
+      const hasProtected = current.dailyMissions.some(
+        (m) => m.source === "custom" || m.userEdited || m.completedAt,
+      );
+      if (hasProtected) {
+        return;
+      }
+
+      // Calculate day index from BAC master plan start
+      const startDate = new Date(`${BAC_MASTER_PLAN_START}T00:00:00`);
+      const dayIndex = Math.floor(
+        (new Date(`${todayKey}T00:00:00`).getTime() - startDate.getTime()) / 86400000,
+      );
+
+      // Out of bounds → keep default generated missions
+      if (dayIndex < 0 || dayIndex >= BAC_MASTER_PLAN.length) {
+        return;
+      }
+
+      const planEntries = [...BAC_MASTER_PLAN[dayIndex]];
+
+      // V5 invariant: minimum 5 missions — pad with discipline fillers
+      while (planEntries.length < DAILY_MISSION_COUNT) {
+        planEntries.push({
+          subject: "الانضباط",
+          task: "مراجعة حرة",
+          period: "في أي وقت",
+          event: "hours",
+        });
+      }
+
+      // Map to HunterMission objects using the existing schema
+      const masterPlanMissions = planEntries.slice(0, DAILY_MISSION_COUNT).map(
+        (entry, index): HunterMission => {
+          const meta = getMissionMetaForSubject(entry.subject);
+          // Prefer the master plan event; fall back to meta detection
+          const event = entry.event || meta.event;
+          return {
+            id: `bac-plan-${todayKey}-${index}`,
+            kind: "daily",
+            title: `${entry.subject}: ${entry.task} (${entry.period})`,
+            subject: entry.subject,
+            xp: 70,
+            coins: 20,
+            completedAt: null,
+            xpAwarded: false,
+            editable: true,
+            icon: meta.icon,
+            accentColor: meta.accentColor,
+            event,
+            source: "auto",
+            sourceTaskId: null,
+            userEdited: false,
+          };
+        },
+      );
+
+      // Only replace if missions actually differ
+      const currentIds = current.dailyMissions.map((m) => m.id).join(",");
+      const newIds = masterPlanMissions.map((m) => m.id).join(",");
+      if (currentIds === newIds) {
+        return;
+      }
+
+      const nextProfile: HunterProfile = {
+        ...current,
+        dailyMissions: masterPlanMissions,
+      };
+      profileRef.current = nextProfile;
+      setProfile(nextProfile);
+    } catch {
+      return;
+    }
+  }, [isReady, profile.missionsLastReset]);
+
+  // ── Daily Luck Roll for Extra Gates (runs once per day) ────────────────
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+
+    try {
+      const now = new Date();
+      const todayKey = now.toDateString();
+      const current = profileRef.current;
+
+      // Already rolled today → skip
+      if (current.dailyGateRollDate === todayKey) {
+        return;
+      }
+
+      const rolls: { rank: ExtraGateRank; chance: number }[] = [
+        { rank: "E", chance: 0.80 },
+        { rank: "D", chance: 0.50 },
+        { rank: "C", chance: 0.25 },
+        { rank: "B", chance: 0.10 },
+      ];
+
+      const newGates: ExtraGate[] = [];
+      for (const roll of rolls) {
+        if (Math.random() < roll.chance) {
+          newGates.push(createExtraGate(roll.rank, now));
+        }
+      }
+
+      const nextProfile: HunterProfile = {
+        ...current,
+        dailyGateRollDate: todayKey,
+        extraGates: [...current.extraGates, ...newGates],
+      };
+
+      profileRef.current = nextProfile;
+      setProfile(nextProfile);
+    } catch {
+      return;
+    }
+  }, [isReady, profile.dailyGateRollDate]);
 
   const completeDailyMission = useCallback(
     async (missionId: string) => {

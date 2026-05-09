@@ -22,7 +22,7 @@ import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjec
 import { ProgressRing } from "@/components/study/progress-ring";
 import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
 
-const DEFAULT_BAC_EXAM_DATE = "2026-05-03";
+const DEFAULT_BAC_EXAM_DATE = "2026-06-07";
 const DAILY_QUOTES = [
   "النجاح ليس مصادفة، بل هو نتيجة عمل متواصل 💪",
   "كل دقيقة تذاكر فيها اليوم هي نقطة في ورقة الامتحان غداً 📝",

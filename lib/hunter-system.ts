@@ -154,6 +154,8 @@ export type HunterProfile = {
   legendaryWeapons: LegendaryWeaponId[];
   equippedLegendary: LegendaryWeaponId | null;
   extraGates: ExtraGate[];
+  dailyGateRollDate: string | null;
+  lastPenaltyShownDate: string | null;
 };
 
 export type RankDefinition = {
@@ -534,6 +536,25 @@ export const LEGENDARY_WEAPONS: LegendaryWeapon[] = [
   { id: "ashborn_sword", name: "Ashborn's Sword", nameAr: "سيف آشبورن", icon: "🌑", cost: 3500, bonus: "+30% XP on everything", multiplier: 1.30, description: "سلاح ملك الظلال الأصلي" },
   { id: "shadow_sovereign_blade", name: "Shadow Sovereign Blade", nameAr: "نصل ملك الظلال", icon: "👑", cost: 5000, bonus: "+50% XP on everything", multiplier: 1.50, description: "لا يحمله إلا من أيقظ جميع الظلال" },
 ];
+
+// ── V5 Extra Gate Factory ────────────────────────────────────────────────
+export function createExtraGate(rank: ExtraGateRank, now = new Date()): ExtraGate {
+  const template = EXTRA_GATE_TEMPLATES.find((t) => t.rank === rank) ?? EXTRA_GATE_TEMPLATES[0];
+  const expiresAt = new Date(now.getTime() + 24 * 3600000);
+  return {
+    id: `gate-${rank}-${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+    rank: template.rank,
+    name: template.name,
+    timeLimitMinutes: template.timeLimitMinutes,
+    rewardXP: template.rewardXP,
+    rewardCoins: template.rewardCoins,
+    subject: "General",
+    active: false,
+    completedAt: null,
+    availableAt: now.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  };
+}
 
 export const HUNTER_ACHIEVEMENTS: AchievementDefinition[] = [
   {
@@ -1142,6 +1163,8 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
     legendaryWeapons: [],
     equippedLegendary: null,
     extraGates: [],
+    dailyGateRollDate: null,
+    lastPenaltyShownDate: null,
   };
 }
 
@@ -1407,6 +1430,8 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
         availableAt: asString(obj.availableAt) || null,
       };
     }).filter(Boolean) as ExtraGate[],
+    dailyGateRollDate: asString(profile.dailyGateRollDate) || null,
+    lastPenaltyShownDate: asString(profile.lastPenaltyShownDate) || null,
   }, now);
 }
 
