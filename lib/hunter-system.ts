@@ -147,7 +147,7 @@ export type HunterProfile = {
   claimedAchievementRewards: HunterAchievementId[];
   penaltyHistory: HunterPenaltyRecord[];
   shadowArmorSkipWeek: string | null;
-  tankSkipMonth: string | null;
+  tankSkipWeek: string | null;
   shadowArmy: ShadowSoldier[];
   skills: HunterSkill[];
   skillPoints: number;
@@ -415,10 +415,12 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
 
 // ── V5 Coin Reward Constants ──────────────────────────────────────────────
 export const COIN_REWARDS = {
-  daily: 15,
-  fullClear: 50,
-  weekly: 100,
-  boss: 200,
+  daily: 40,
+  fullClear: 100,
+  weekly: 400,
+  boss: 500,
+  gateCleared: 60,
+  achievement: 150,
 } as const;
 
 // ── V5 Shadow Army Definitions ───────────────────────────────────────────
@@ -432,6 +434,28 @@ export type ShadowSoldierId =
   | "beru"
   | "bellion";
 
+export type ShadowAbilityType =
+  | "xp_stem_bonus"
+  | "coins_mission_bonus"
+  | "penalty_reduction"
+  | "xp_bonus"
+  | "penalty_skip_weekly"
+  | "xp_global_bonus"
+  | "boss_xp_bonus"
+  | "coins_global_bonus"
+  | "boss_coins_double"
+  | "gate_xp_bonus"
+  | "streak_bonus"
+  | "full_clearance_multiplier"
+  | "penalty_immunity_weekly";
+
+export type ShadowAbility = {
+  type: ShadowAbilityType;
+  value: number;
+};
+
+export type ShadowRarity = "rare" | "epic" | "legendary" | "mythic";
+
 export type ShadowSoldier = {
   id: ShadowSoldierId;
   name: string;
@@ -440,19 +464,99 @@ export type ShadowSoldier = {
   requiredBossKills: number;
   requiredCoins: number;
   passive: string;
+  rarity: ShadowRarity;
+  auraColor: string;
+  abilities: ShadowAbility[];
+  lore: string;
   arisen: boolean;
   arisenAt: string | null;
 };
 
 export const SHADOW_ARMY_DEFINITIONS: Omit<ShadowSoldier, "arisen" | "arisenAt">[] = [
-  { id: "kasaka", name: "كاساكا", title: "Kasaka the Poison Fang", icon: "🐍", requiredBossKills: 1, requiredCoins: 100, passive: "+5% XP on Science missions" },
-  { id: "iron", name: "أيرون", title: "Iron the Steadfast", icon: "🛡️", requiredBossKills: 2, requiredCoins: 200, passive: "Reduce daily penalty by 10%" },
-  { id: "tank", name: "تانك", title: "Tank the Wall", icon: "🪨", requiredBossKills: 3, requiredCoins: 300, passive: "+1 penalty skip per month" },
-  { id: "igris", name: "إغريس", title: "Igris the Crimson Knight", icon: "⚔️", requiredBossKills: 5, requiredCoins: 500, passive: "+10% XP on all missions" },
-  { id: "greed", name: "غريد", title: "Greed the Armored", icon: "💰", requiredBossKills: 7, requiredCoins: 700, passive: "+15% Coin rewards" },
-  { id: "kaisel", name: "كايسل", title: "Kaisel the Sky Dragon", icon: "🐉", requiredBossKills: 10, requiredCoins: 1000, passive: "+20% boss fight XP" },
-  { id: "beru", name: "بيرو", title: "Beru the Ant King", icon: "🐜", requiredBossKills: 15, requiredCoins: 1500, passive: "+25% XP on everything" },
-  { id: "bellion", name: "بيليون", title: "Bellion the Grand Marshal", icon: "👑", requiredBossKills: 20, requiredCoins: 2500, passive: "Double full-clearance bonus" },
+  {
+    id: "kasaka", name: "كاساكا", title: "Kasaka", icon: "🐛",
+    requiredBossKills: 1, requiredCoins: 200, rarity: "rare", auraColor: "#00ff88",
+    abilities: [
+      { type: "xp_stem_bonus", value: 0.25 },
+      { type: "coins_mission_bonus", value: 20 },
+    ],
+    passive: "+25% XP on Maths/Physics/Science + 20 bonus coins/mission",
+    lore: "أول ظل يُستدعى — ولاؤه لا حدود له",
+  },
+  {
+    id: "iron", name: "أيرون", title: "Iron", icon: "🐺",
+    requiredBossKills: 2, requiredCoins: 350, rarity: "rare", auraColor: "#8888ff",
+    abilities: [
+      { type: "penalty_reduction", value: 0.50 },
+      { type: "xp_bonus", value: 0.10 },
+    ],
+    passive: "-50% penalty XP loss + 10% all XP",
+    lore: "درعك في أحلك اللحظات",
+  },
+  {
+    id: "tank", name: "تانك", title: "Tank", icon: "🛡️",
+    requiredBossKills: 3, requiredCoins: 400, rarity: "epic", auraColor: "#44aaff",
+    abilities: [
+      { type: "penalty_skip_weekly", value: 1 },
+      { type: "penalty_reduction", value: 0.20 },
+    ],
+    passive: "1 FREE penalty skip/WEEK + -20% penalty damage",
+    lore: "الحارس الذي لا ينام — يُسقط عقوبة كاملة أسبوعياً",
+  },
+  {
+    id: "igris", name: "إغريس", title: "Igris", icon: "⚔️",
+    requiredBossKills: 4, requiredCoins: 600, rarity: "epic", auraColor: "#ff4444",
+    abilities: [
+      { type: "xp_global_bonus", value: 0.30 },
+      { type: "boss_xp_bonus", value: 0.30 },
+    ],
+    passive: "+30% ALL XP globally + +30% Boss XP",
+    lore: "الفارس الأحمر — الأكثر ولاءً في جيش الظلال",
+  },
+  {
+    id: "greed", name: "غريد", title: "Greed", icon: "💀",
+    requiredBossKills: 5, requiredCoins: 500, rarity: "epic", auraColor: "#ffaa00",
+    abilities: [
+      { type: "coins_global_bonus", value: 0.40 },
+      { type: "boss_coins_double", value: 1 },
+    ],
+    passive: "+40% ALL coins + x2 coins from Boss fights",
+    lore: "الجشع — يحوّل كل انتصار إلى ثروة",
+  },
+  {
+    id: "kaisel", name: "كايسل", title: "Kaisel", icon: "🐉",
+    requiredBossKills: 6, requiredCoins: 1000, rarity: "legendary", auraColor: "#ff6600",
+    abilities: [
+      { type: "boss_xp_bonus", value: 0.50 },
+      { type: "gate_xp_bonus", value: 0.30 },
+      { type: "xp_global_bonus", value: 0.10 },
+    ],
+    passive: "+50% Boss XP + 30% Gate XP + 10% global XP",
+    lore: "تنين الظلام — يحرق كل بوابة يدخلها",
+  },
+  {
+    id: "beru", name: "بيرو", title: "Beru", icon: "🐝",
+    requiredBossKills: 8, requiredCoins: 1500, rarity: "legendary", auraColor: "#00ffff",
+    abilities: [
+      { type: "xp_global_bonus", value: 0.40 },
+      { type: "coins_global_bonus", value: 0.40 },
+      { type: "streak_bonus", value: 15 },
+    ],
+    passive: "+40% ALL XP + 40% coins + 15 bonus XP per streak day",
+    lore: "ملك النمل — قوته تتضاعف مع كل يوم انتصار",
+  },
+  {
+    id: "bellion", name: "بيليون", title: "Bellion", icon: "🌑",
+    requiredBossKills: 10, requiredCoins: 2500, rarity: "mythic", auraColor: "#ffffff",
+    abilities: [
+      { type: "full_clearance_multiplier", value: 3.0 },
+      { type: "xp_global_bonus", value: 0.30 },
+      { type: "coins_global_bonus", value: 0.30 },
+      { type: "penalty_immunity_weekly", value: 1 },
+    ],
+    passive: "x3 Full Clearance + 30% XP + 30% coins + 1 penalty immunity/weekly",
+    lore: "الجنرال الأعظم — يقف بجانب Shadow Monarch وحده",
+  },
 ];
 
 // ── V5 Skill Tree Definitions ────────────────────────────────────────────
@@ -501,6 +605,8 @@ export type ExtraGate = {
   completedAt: string | null;
   expiresAt: string | null;
   availableAt: string | null;
+  cleared?: boolean;
+  clearedAt?: string | null;
 };
 
 export const EXTRA_GATE_TEMPLATES: { rank: ExtraGateRank; name: string; timeLimitMinutes: number; rewardXP: number; rewardCoins: number }[] = [
@@ -1060,12 +1166,14 @@ export function createWeeklyMissions(weekKey: string): HunterWeeklyMission[] {
   ];
 }
 
+const BOSS_RESPAWN_DAYS = 2;
+
 export function getBossCycleKey(now: Date | string): string {
   const date = typeof now === "string" ? new Date(now) : new Date(now);
   date.setHours(0, 0, 0, 0);
   const anchor = new Date("2026-04-27T00:00:00").getTime();
   const daysSinceAnchor = Math.floor((date.getTime() - anchor) / DAY_IN_MS);
-  const cycleStartDay = Math.floor(daysSinceAnchor / 3) * 3;
+  const cycleStartDay = Math.floor(daysSinceAnchor / BOSS_RESPAWN_DAYS) * BOSS_RESPAWN_DAYS;
   const cycleStart = new Date(anchor + cycleStartDay * DAY_IN_MS);
   return toHunterDateKey(cycleStart);
 }
@@ -1074,14 +1182,14 @@ function getBossCycleIndex(cycleKey: string) {
   const anchor = new Date("2026-04-27T00:00:00").getTime();
   const current = new Date(`${cycleKey}T00:00:00`).getTime();
   const daysSinceAnchor = Math.round((current - anchor) / DAY_IN_MS);
-  return Math.max(0, Math.floor(daysSinceAnchor / 3)) % 4;
+  return Math.max(0, Math.floor(daysSinceAnchor / BOSS_RESPAWN_DAYS)) % 4;
 }
 
 export function createBossBattle(cycleKey: string): HunterBossBattle {
   const cycleIndex = getBossCycleIndex(cycleKey);
   const startDate = new Date(`${cycleKey}T00:00:00`);
   const endDate = new Date(startDate);
-  endDate.setDate(endDate.getDate() + 2);
+  endDate.setDate(endDate.getDate() + (BOSS_RESPAWN_DAYS - 1));
   endDate.setHours(23, 59, 59, 999);
   const bosses = [
     { name: "وحش الرياضيات 📐", subject: "Maths", durationSeconds: 3 * 3600, rewardXP: 400 },
@@ -1156,7 +1264,7 @@ export function createDefaultHunterProfile(now = new Date()): HunterProfile {
     claimedAchievementRewards: [],
     penaltyHistory: [],
     shadowArmorSkipWeek: null,
-    tankSkipMonth: null,
+    tankSkipWeek: null,
     shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => ({ ...def, arisen: false, arisenAt: null })),
     skills: SKILL_DEFINITIONS.map((def) => ({ ...def, level: 0 })),
     skillPoints: 0,
@@ -1387,7 +1495,7 @@ export function sanitizeHunterProfile(rawProfile: unknown, now = new Date()): Hu
     ),
     penaltyHistory: asArray(profile.penaltyHistory).map(sanitizePenalty).filter(Boolean) as HunterPenaltyRecord[],
     shadowArmorSkipWeek: asString(profile.shadowArmorSkipWeek) || null,
-    tankSkipMonth: asString(profile.tankSkipMonth) || null,
+    tankSkipWeek: asString(profile.tankSkipWeek) || asString(profile.tankSkipMonth) || null,
     shadowArmy: SHADOW_ARMY_DEFINITIONS.map((def) => {
       const existing = asArray(profile.shadowArmy).find((s: unknown) => asObject(s)?.id === def.id);
       const obj = asObject(existing);
@@ -1451,6 +1559,10 @@ export function hasEquipment(profile: HunterProfile, equipmentId: HunterEquipmen
 
 export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekly" | "boss" | "achievement", event?: string) {
   let multiplier = 1;
+  const isSTEM = ["science", "maths", "physics"].includes(event ?? "");
+  const isBoss = source === "boss";
+  const isGate = event === "gate";
+
   getActiveEquipmentIds(profile).forEach((equipmentId) => {
     const equipment = HUNTER_EQUIPMENT.find((item) => item.id === equipmentId);
     if (!equipment?.multiplier) {
@@ -1464,7 +1576,7 @@ export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekl
     multiplier *= equipment.multiplier;
   });
 
-  if (source === "boss" && hasEquipment(profile, "elixir_of_focus")) {
+  if (isBoss && hasEquipment(profile, "elixir_of_focus")) {
     multiplier *= 2;
   }
 
@@ -1472,16 +1584,20 @@ export function getXPMultiplier(profile: HunterProfile, source: "daily" | "weekl
     const legendary = LEGENDARY_WEAPONS.find((w) => w.id === profile.equippedLegendary);
     if (legendary) {
       if (legendary.id === "knight_killer" && source === "daily") multiplier *= legendary.multiplier;
-      else if (legendary.id === "demon_king_longsword" && source === "boss") multiplier *= legendary.multiplier;
+      else if (legendary.id === "demon_king_longsword" && isBoss) multiplier *= legendary.multiplier;
       else if (["ashborn_sword", "shadow_sovereign_blade"].includes(legendary.id)) multiplier *= legendary.multiplier;
     }
   }
 
+  // Shadow Army abilities — multiplicative stacking
   profile.shadowArmy.filter(s => s.arisen).forEach(s => {
-    if (s.id === "kasaka" && ["science", "maths", "physics"].includes(event ?? "")) multiplier *= 1.05;
-    if (s.id === "igris") multiplier *= 1.10;
-    if (s.id === "kaisel" && source === "boss") multiplier *= 1.20;
-    if (s.id === "beru") multiplier *= 1.25;
+    for (const ability of s.abilities) {
+      if (ability.type === "xp_global_bonus") multiplier *= (1 + ability.value);
+      if (ability.type === "xp_bonus") multiplier *= (1 + ability.value);
+      if (ability.type === "xp_stem_bonus" && isSTEM) multiplier *= (1 + ability.value);
+      if (ability.type === "boss_xp_bonus" && isBoss) multiplier *= (1 + ability.value);
+      if (ability.type === "gate_xp_bonus" && isGate) multiplier *= (1 + ability.value);
+    }
   });
 
   return multiplier;
@@ -1527,11 +1643,17 @@ export function deductHunterXP(profile: HunterProfile, amount: number) {
   };
 }
 
-export function addHunterCoins(profile: HunterProfile, amount: number): HunterProfile {
+export function addHunterCoins(profile: HunterProfile, amount: number, isBossReward = false): HunterProfile {
   let multiplier = 1;
-  if (profile.shadowArmy.find(s => s.id === "greed")?.arisen) {
-    multiplier *= 1.15;
-  }
+
+  // Shadow Army coin abilities — multiplicative stacking
+  profile.shadowArmy.filter(s => s.arisen).forEach(s => {
+    for (const ability of s.abilities) {
+      if (ability.type === "coins_global_bonus") multiplier *= (1 + ability.value);
+      if (ability.type === "boss_coins_double" && isBossReward) multiplier *= 2;
+    }
+  });
+
   if (profile.equippedLegendary === "kamish_wrath") {
     multiplier *= 1.25;
   }
@@ -1669,12 +1791,13 @@ function applyPenalty(profile: HunterProfile, dateKey: string, reason: "daily" |
     };
   }
 
-  const monthKey = dateKey.slice(0, 7);
-  if (reason === "daily" && profile.shadowArmy.find(s => s.id === "tank")?.arisen && profile.tankSkipMonth !== monthKey) {
+  // Tank skip — per WEEK (not month)
+  const tankWeekKey = startOfHunterWeekKey(dateKey);
+  if (reason === "daily" && profile.shadowArmy.find(s => s.id === "tank")?.arisen && profile.tankSkipWeek !== tankWeekKey) {
     return {
       ...profile,
       penalties: profile.penalties + 1,
-      tankSkipMonth: monthKey,
+      tankSkipWeek: tankWeekKey,
       streak: 0,
       stats: {
         ...profile.stats,
@@ -1700,9 +1823,14 @@ function applyPenalty(profile: HunterProfile, dateKey: string, reason: "daily" |
       ? Math.round(baseAmount * 0.8)
       : baseAmount;
 
-  if (reason === "daily" && profile.shadowArmy.find(s => s.id === "iron")?.arisen) {
-    mitigatedAmount = Math.round(mitigatedAmount * 0.9);
-  }
+  // Iron + other shadow penalty_reduction abilities — multiplicative stacking
+  profile.shadowArmy.filter(s => s.arisen).forEach(s => {
+    for (const ability of s.abilities) {
+      if (ability.type === "penalty_reduction" && reason === "daily") {
+        mitigatedAmount = Math.round(mitigatedAmount * (1 - ability.value));
+      }
+    }
+  });
   const deducted = deductHunterXP(profile, mitigatedAmount);
   const rankAfter = getRankState(deducted.totalXP).rank;
 

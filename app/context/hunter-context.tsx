@@ -106,10 +106,17 @@ type HunterProfileSummary = {
   equipmentMultiplierLabel: string;
 };
 
+type AriseOverlayState = {
+  visible: boolean;
+  shadow: (typeof SHADOW_ARMY_DEFINITIONS)[number] | null;
+};
+
 type HunterContextType = {
   isReady: boolean;
   profile: HunterProfile;
   summary: HunterProfileSummary;
+  ariseOverlay: AriseOverlayState;
+  setAriseOverlay: (state: AriseOverlayState) => void;
   completeDailyMission: (missionId: string) => Promise<void>;
   updateDailyMission: (
     missionId: string,
@@ -375,14 +382,19 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
         ? nextProfile.stats.fullClearanceStreak + 1
         : 1;
 
-    const bellionArisen = nextProfile.shadowArmy.find(s => s.id === "bellion")?.arisen;
-    const clearMultiplier = bellionArisen ? 2 : 1;
+    // Bellion full_clearance_multiplier ability
+    let clearMultiplier = 1;
+    nextProfile.shadowArmy.filter(s => s.arisen).forEach(s => {
+      for (const ability of s.abilities) {
+        if (ability.type === "full_clearance_multiplier") clearMultiplier = ability.value;
+      }
+    });
 
     nextProfile = {
       ...nextProfile,
       claimedBonuses: [...nextProfile.claimedBonuses, clearanceKey],
-      coins: nextProfile.coins + COIN_REWARDS.fullClear * clearMultiplier,
-      skillPoints: nextProfile.skillPoints + SKILL_POINTS_DAILY * clearMultiplier,
+      coins: nextProfile.coins + Math.round(COIN_REWARDS.fullClear * clearMultiplier),
+      skillPoints: nextProfile.skillPoints + Math.round(SKILL_POINTS_DAILY * clearMultiplier),
       stats: {
         ...nextProfile.stats,
         fullClearanceStreak,
@@ -500,6 +512,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   const [rankBurst, setRankBurst] = useState<RankBurst | null>(null);
   const [unlockBurst, setUnlockBurst] = useState<UnlockBurst | null>(null);
   const [penaltyBurst, setPenaltyBurst] = useState<PenaltyBurst | null>(null);
+  const [ariseOverlay, setAriseOverlay] = useState<AriseOverlayState>({ visible: false, shadow: null });
   const profileRef = useRef(profile);
 
   useEffect(() => {
@@ -681,7 +694,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     };
   }, [emitProfileEvents, isReady]);
 
-  // ── Explicit Penalty Check on Open ────────────────────────────────────────
+  // ── FIX 1: Explicit Penalty Check on Open (only if missions ACTUALLY incomplete) ──
   useEffect(() => {
     if (!isReady) {
       return;
@@ -689,47 +702,52 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
     const checkPenaltyOnOpen = async () => {
       try {
-        const todayStr = new Date().toDateString();
-        const todayKey = toHunterDateKey(new Date());
+        const today = new Date().toDateString();
         const current = profileRef.current;
 
         // Already showed penalty today → skip
-        if (current.lastPenaltyShownDate === todayStr) {
+        if (current.lastPenaltyShownDate === today) {
           return;
         }
 
-        // Check if yesterday's missions were incomplete
-        const yesterdayMissionsComplete = current.missionsLastReset === todayKey
-          ? false  // missions just reset = yesterday not completed
-          : current.dailyMissions.every((m) => m.xpAwarded || m.completedAt);
+        const yesterday = new Date(Date.now() - 86400000).toDateString();
 
-        if (!yesterdayMissionsComplete && current.lastStudyDate !== todayKey) {
-          // Add penalty screen via the existing overlay mechanism
+        // Find missions that were completed yesterday
+        const yesterdayMissions = current.dailyMissions.filter(m => {
+          const d = new Date(m.completedAt || 0).toDateString();
+          return d === yesterday;
+        });
+
+        const allCompleted =
+          yesterdayMissions.length >= 5 &&
+          yesterdayMissions.every(m => m.xpAwarded);
+
+        if (!allCompleted && current.lastStudyDate !== today) {
+          // Show penalty screen
           setPenaltyBurst({
             id: `penalty-missed-${Date.now()}`,
             record: {
-              id: `penalty-missed-${todayKey}`,
-              date: todayKey,
+              id: `penalty-missed-${toHunterDateKey(new Date())}`,
+              date: toHunterDateKey(new Date()),
               xpDeducted: 200,
               reason: "daily",
               rankBefore: current.rank,
-              rankAfter: current.rank, // approximated
+              rankAfter: current.rank,
               skippedByArmor: false,
             },
           });
 
-          // Mark as shown today
           const nextProfile = {
             ...current,
-            lastPenaltyShownDate: todayStr,
+            lastPenaltyShownDate: today,
           };
           profileRef.current = nextProfile;
           setProfile(nextProfile);
         } else {
-          // Just update the shown date so we don't check again today
+          // Completed → mark shown so it never fires again today
           const nextProfile = {
             ...current,
-            lastPenaltyShownDate: todayStr,
+            lastPenaltyShownDate: today,
           };
           profileRef.current = nextProfile;
           setProfile(nextProfile);
@@ -739,12 +757,59 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    // Run immediately on mount/ready
     void checkPenaltyOnOpen();
 
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         void checkPenaltyOnOpen();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [isReady]);
+
+  // ── FIX 3: Clean cleared extra gates from previous days ──────────────────
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+
+    const cleanExtraGates = (gates: ExtraGate[]): ExtraGate[] => {
+      const today = new Date().toDateString();
+      return gates.filter(gate => {
+        // Remove if: cleared/completed AND cleared date was before today
+        if (gate.completedAt) {
+          const clearedDate = new Date(gate.completedAt).toDateString();
+          return clearedDate === today; // Keep only if cleared today
+        }
+        // Remove if expired
+        if (gate.expiresAt && Date.now() > new Date(gate.expiresAt).getTime()) return false;
+        return true;
+      });
+    };
+
+    const current = profileRef.current;
+    const cleaned = cleanExtraGates(current.extraGates || []);
+    if (cleaned.length !== (current.extraGates?.length ?? 0)) {
+      const nextProfile = {
+        ...current,
+        extraGates: cleaned,
+      };
+      profileRef.current = nextProfile;
+      setProfile(nextProfile);
+    }
+
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        const curr = profileRef.current;
+        const c = cleanExtraGates(curr.extraGates || []);
+        if (c.length !== (curr.extraGates?.length ?? 0)) {
+          const np = { ...curr, extraGates: c };
+          profileRef.current = np;
+          setProfile(np);
+        }
       }
     });
 
@@ -1191,7 +1256,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       const xp = awardXP(preAwardProfile, currentProfile.bossBattle.rewardXP, "boss");
       const coinReward = COIN_REWARDS.boss;
       return {
-        profile: addHunterCoins(xp.profile, coinReward),
+        profile: addHunterCoins(xp.profile, coinReward, true),
         awardedXP: xp.awardedXP,
         label: "BOSS SLAIN",
       };
@@ -1293,10 +1358,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const ariseShadow = useCallback(
     async (soldierId: ShadowSoldierId) => {
+      const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
       await commitProfile((currentProfile, now) => {
         const soldier = currentProfile.shadowArmy.find((s) => s.id === soldierId);
         if (!soldier || soldier.arisen) return { profile: currentProfile, awardedXP: 0 };
-        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
         if (!def) return { profile: currentProfile, awardedXP: 0 };
         if (currentProfile.stats.totalBossesDefeated < def.requiredBossKills || currentProfile.coins < def.requiredCoins) {
           return { profile: currentProfile, awardedXP: 0 };
@@ -1312,6 +1377,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           label: "SHADOW ARISE",
         };
       });
+      // Show ARISE overlay
+      if (def) {
+        setAriseOverlay({ visible: true, shadow: def });
+      }
       void playSystemSound("shadow_arise");
     },
     [commitProfile],
@@ -1380,6 +1449,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       isReady,
       profile,
       summary,
+      ariseOverlay,
+      setAriseOverlay,
       completeDailyMission,
       updateDailyMission,
       addDailyMission,
@@ -1403,6 +1474,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       addDailyMission,
       advanceWeeklyMission,
       ariseShadow,
+      ariseOverlay,
       completeDailyMission,
       completeWeeklyMission,
       defeatBoss,
