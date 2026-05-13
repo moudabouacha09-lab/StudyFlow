@@ -117,6 +117,7 @@ type HunterContextType = {
   summary: HunterProfileSummary;
   ariseOverlay: AriseOverlayState;
   setAriseOverlay: (state: AriseOverlayState) => void;
+  dismissAriseOverlay: () => void;
   completeDailyMission: (missionId: string) => Promise<void>;
   updateDailyMission: (
     missionId: string,
@@ -393,7 +394,7 @@ function markDailyMissionComplete(profile: HunterProfile, missionId: string, now
     nextProfile = {
       ...nextProfile,
       claimedBonuses: [...nextProfile.claimedBonuses, clearanceKey],
-      coins: nextProfile.coins + Math.round(COIN_REWARDS.fullClear * clearMultiplier),
+      coins: nextProfile.coins + Math.round(COIN_REWARDS.fullClearance * clearMultiplier),
       skillPoints: nextProfile.skillPoints + Math.round(SKILL_POINTS_DAILY * clearMultiplier),
       stats: {
         ...nextProfile.stats,
@@ -894,7 +895,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
             title: `${entry.subject}: ${entry.task} (${entry.period})`,
             subject: entry.subject,
             xp: 70,
-            coins: 20,
+            coins: COIN_REWARDS.dailyMission,
             completedAt: null,
             xpAwarded: false,
             editable: true,
@@ -1027,7 +1028,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         title: "حل موضوع رياضيات باك كامل أو 5 تمارين",
         subject: "Maths",
         xp: 60,
-        coins: 20,
+        coins: COIN_REWARDS.dailyMission,
         completedAt: null,
         xpAwarded: false,
         editable: true,
@@ -1254,7 +1255,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         },
       };
       const xp = awardXP(preAwardProfile, currentProfile.bossBattle.rewardXP, "boss");
-      const coinReward = COIN_REWARDS.boss;
+      const coinReward = COIN_REWARDS.bossDefeat;
       return {
         profile: addHunterCoins(xp.profile, coinReward, true),
         awardedXP: xp.awardedXP,
@@ -1295,24 +1296,24 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const resetTodayDailyMissions = useCallback(async () => {
     await replaceProfileWithoutFinalize((currentProfile) => {
-      if (
-        currentProfile.dailyXPEarned > 0 ||
-        currentProfile.dailyMissions.some((mission) => mission.completedAt)
-      ) {
-        throw new Error(
-          "Daily mission reset is locked after rewards are claimed. Use the full Hunter reset to rewind safely.",
-        );
-      }
+      // Calculate XP earned from today's completed missions
+      const todayXP = currentProfile.dailyMissions
+        .filter((mission) => mission.xpAwarded)
+        .reduce((sum, mission) => sum + (mission.xp || 0), 0);
 
-      const xpAdjustedProfile = deductHunterXP(currentProfile, currentProfile.dailyXPEarned);
+      // Uncheck all missions — do NOT generate new ones
+      const resetMissions = currentProfile.dailyMissions.map((mission) => ({
+        ...mission,
+        completedAt: null,
+        xpAwarded: false,
+      }));
+
+      // Deduct today's earned XP from total
+      const adjustedProfile = deductHunterXP(currentProfile, todayXP);
 
       return {
-        ...xpAdjustedProfile,
-        dailyMissions: xpAdjustedProfile.dailyMissions.map((mission) => ({
-          ...mission,
-          completedAt: null,
-          xpAwarded: false,
-        })),
+        ...adjustedProfile,
+        dailyMissions: resetMissions,
         dailyXPEarned: 0,
       };
     }, "DAILY RESET");
@@ -1430,6 +1431,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     [commitProfile],
   );
 
+  const dismissAriseOverlay = useCallback(() => {
+    setAriseOverlay({ visible: false, shadow: null });
+  }, []);
+
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
     const dailyXPCap = getDailyXPCap(profile);
@@ -1451,6 +1456,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       summary,
       ariseOverlay,
       setAriseOverlay,
+      dismissAriseOverlay,
       completeDailyMission,
       updateDailyMission,
       addDailyMission,
@@ -1479,6 +1485,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       completeWeeklyMission,
       defeatBoss,
       deleteDailyMission,
+      dismissAriseOverlay,
       enterExtraGate,
       completeExtraGate,
       isReady,

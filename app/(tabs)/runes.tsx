@@ -3,12 +3,11 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { useHunter } from "@/app/context/hunter-context";
 import { RunesGalleryPanel } from "@/components/hunter/hunter-system-ui";
-import AriseOverlay from "@/components/hunter/arise-overlay";
 import { AppScreen } from "@/components/app-screen";
 import { premiumColors, spacing } from "@/constants/premium-ui";
 
 export default function RunesScreen() {
-  const { isReady, ariseOverlay, setAriseOverlay } = useHunter();
+  const { isReady } = useHunter();
 
   if (!isReady) {
     return (
@@ -25,11 +24,6 @@ export default function RunesScreen() {
       <View style={styles.page}>
         <RunesGalleryPanel />
       </View>
-      <AriseOverlay
-        visible={ariseOverlay.visible}
-        shadow={ariseOverlay.shadow}
-        onDismiss={() => setAriseOverlay({ visible: false, shadow: null })}
-      />
     </AppScreen>
   );
 }

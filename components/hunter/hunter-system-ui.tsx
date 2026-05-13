@@ -465,9 +465,10 @@ export const MissionCard = React.memo(function MissionCard({
                 event.stopPropagation();
                 onEdit(mission);
               }}
-              style={missionStyles.actionBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={missionStyles.editBtn}
             >
-              <MaterialCommunityIcons name="pencil-outline" size={14} color="#00e5ff" />
+              <MaterialCommunityIcons name="pencil-outline" size={18} color="#00e5ff" />
             </Pressable>
           )}
           {onDelete && canDelete && !completed && (
@@ -476,9 +477,10 @@ export const MissionCard = React.memo(function MissionCard({
                 event.stopPropagation();
                 onDelete(mission.id);
               }}
-              style={missionStyles.actionBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={missionStyles.deleteBtn}
             >
-              <MaterialCommunityIcons name="trash-can-outline" size={14} color="#ff3b30" />
+              <MaterialCommunityIcons name="trash-can-outline" size={18} color="#ff3b30" />
             </Pressable>
           )}
         </View>
@@ -672,50 +674,89 @@ export function BossBattlePanel() {
     ? Math.max(0, boss.durationSeconds - Math.round((now.getTime() - startedAt) / 1000))
     : boss.durationSeconds;
 
+  // Entrance animation
+  const bossSlideIn = useRef(new Animated.Value(60)).current;
+  const bossFadeIn = useRef(new Animated.Value(0)).current;
+  const bossGlowPulse = useRef(new Animated.Value(0.4)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(bossSlideIn, {
+        toValue: 0, friction: 6, tension: 50, useNativeDriver: true
+      }),
+      Animated.timing(bossFadeIn, {
+        toValue: 1, duration: 400, useNativeDriver: true
+      }),
+    ]).start();
+
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bossGlowPulse, {
+          toValue: 1, duration: 1200, useNativeDriver: true
+        }),
+        Animated.timing(bossGlowPulse, {
+          toValue: 0.4, duration: 1200, useNativeDriver: true
+        }),
+      ])
+    );
+    glowLoop.start();
+    return () => glowLoop.stop();
+  }, [bossSlideIn, bossFadeIn, bossGlowPulse]);
+
   useEffect(() => {
     const intervalId = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(intervalId);
   }, []);
 
   return (
-    <SystemPanel style={[styles.bossPanel, { alignItems: 'center' }]}>
-      <Animated.View style={[styles.redGateAura, pulseStyle]} />
+    <Animated.View style={{
+      transform: [{ translateY: bossSlideIn }],
+      opacity: bossFadeIn,
+    }}>
+      <Animated.View style={{
+        position: 'absolute', top: -1, left: -1, right: -1, bottom: -1,
+        borderRadius: 17, borderWidth: 2, borderColor: '#ff2244',
+        opacity: bossGlowPulse,
+      }} pointerEvents="none" />
+      <SystemPanel style={[styles.bossPanel, { alignItems: 'center' }]}>
+        <Animated.View style={[styles.redGateAura, pulseStyle]} />
       
-      <Text style={styles.redGateEyebrow}>🔴 RED GATE OPENED</Text>
-      <Text style={styles.bossName}>{boss.name}</Text>
+        <Text style={styles.redGateEyebrow}>🔴 RED GATE OPENED</Text>
+        <Text style={styles.bossName}>{boss.name}</Text>
       
-      <View style={styles.bossDetailsBox}>
-        <Text style={styles.bossDetailText}>MISSION: {boss.subject}</Text>
-        <Text style={styles.bossDetailText}>REWARD: {boss.rewardXP} ⚡</Text>
-        <Text style={styles.bossPenaltyText}>PENALTY IF FAILED: -150 XP</Text>
-      </View>
+        <View style={styles.bossDetailsBox}>
+          <Text style={styles.bossDetailText}>MISSION: {boss.subject}</Text>
+          <Text style={styles.bossDetailText}>REWARD: {boss.rewardXP} ⚡</Text>
+          <Text style={styles.bossPenaltyText}>PENALTY IF FAILED: -150 XP</Text>
+        </View>
       
-      <Text style={styles.bossTimer}>⏱️  {formatBossTimer(remainingSeconds)}</Text>
+        <Text style={styles.bossTimer}>⏱️  {formatBossTimer(remainingSeconds)}</Text>
 
-      <View style={styles.bossActionRow}>
-        {!started && gateOpen && !boss.defeated && (
-           <Pressable
-             onPress={() => void startBossBattle()}
-             style={({ pressed }) => [styles.bossEnterBtn, pressed && {opacity: 0.8}]}
-           >
-             <Text style={styles.bossEnterBtnText}>ENTER GATE</Text>
-           </Pressable>
-        )}
-        {(started || !gateOpen || boss.defeated) && (
-           <Pressable
-             disabled={!gateOpen || boss.defeated || !started || remainingSeconds <= 0}
-             onPress={() => void defeatBoss()}
-             style={({ pressed }) => [
-               styles.bossEnterBtn, 
-               (!gateOpen || boss.defeated || !started || remainingSeconds <= 0) && {opacity: 0.5},
-               pressed && {opacity: 0.8}
-             ]}
-           >
-             <Text style={styles.bossEnterBtnText}>{boss.defeated ? "BOSS SLAIN" : "DEFEAT BOSS"}</Text>
-           </Pressable>
-        )}
-      </View>
-    </SystemPanel>
+        <View style={styles.bossActionRow}>
+          {!started && gateOpen && !boss.defeated && (
+             <Pressable
+               onPress={() => void startBossBattle()}
+               style={({ pressed }) => [styles.bossEnterBtn, pressed && {opacity: 0.8}]}
+             >
+               <Text style={styles.bossEnterBtnText}>ENTER GATE</Text>
+             </Pressable>
+          )}
+          {(started || !gateOpen || boss.defeated) && (
+             <Pressable
+               disabled={!gateOpen || boss.defeated || !started || remainingSeconds <= 0}
+               onPress={() => void defeatBoss()}
+               style={({ pressed }) => [
+                 styles.bossEnterBtn, 
+                 (!gateOpen || boss.defeated || !started || remainingSeconds <= 0) && {opacity: 0.5},
+                 pressed && {opacity: 0.8}
+               ]}
+             >
+               <Text style={styles.bossEnterBtnText}>{boss.defeated ? "BOSS SLAIN" : "DEFEAT BOSS"}</Text>
+             </Pressable>
+          )}
+        </View>
+      </SystemPanel>
+    </Animated.View>
   );
 }
 
@@ -1251,6 +1292,10 @@ function getExtraGateMeta(gate: ExtraGate, now: Date) {
   }
 }
 
+const GATE_RANK_COLORS: Record<string, string> = {
+  E: '#888888', D: '#00ff88', C: '#4488ff', B: '#aa44ff',
+};
+
 function ExtraGateCard({
   gate,
   now,
@@ -1266,15 +1311,63 @@ function ExtraGateCard({
   const canEnter = meta.status === "available";
   const canComplete = meta.status === "active";
 
+  // Entrance animation
+  const slideIn = useRef(new Animated.Value(60)).current;
+  const fadeIn = useRef(new Animated.Value(0)).current;
+  const glowPulse = useRef(new Animated.Value(0.4)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(slideIn, {
+        toValue: 0, friction: 6, tension: 50, useNativeDriver: true
+      }),
+      Animated.timing(fadeIn, {
+        toValue: 1, duration: 400, useNativeDriver: true
+      }),
+    ]).start();
+
+    const glowLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowPulse, {
+          toValue: 1, duration: 1200, useNativeDriver: true
+        }),
+        Animated.timing(glowPulse, {
+          toValue: 0.4, duration: 1200, useNativeDriver: true
+        }),
+      ])
+    );
+    glowLoop.start();
+    return () => glowLoop.stop();
+  }, [slideIn, fadeIn, glowPulse]);
+
+  const borderColor = GATE_RANK_COLORS[gate.rank] || '#00e5ff';
+
   return (
-    <View
+    <Animated.View
       style={[
         v5Styles.gateCard,
         meta.status === "active" && v5Styles.gateCardActive,
         meta.status === "completed" && v5Styles.gateCardCompleted,
         meta.status === "expired" && v5Styles.gateCardExpired,
+        {
+          transform: [{ translateY: slideIn }],
+          opacity: fadeIn,
+          borderColor,
+        },
       ]}
     >
+      {/* Animated glow border overlay */}
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          ...StyleSheet.absoluteFillObject,
+          borderRadius: 12,
+          borderWidth: 2,
+          borderColor,
+          opacity: glowPulse,
+        }}
+      />
+
       <View style={v5Styles.gateHeaderRow}>
         <View style={v5Styles.gateRankBadge}>
           <Text style={v5Styles.gateRankText}>{gate.rank}</Text>
@@ -1300,7 +1393,7 @@ function ExtraGateCard({
           <AppButton label="Complete Gate" onPress={onComplete} style={v5Styles.gateActionButton} />
         ) : null}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 const styles = StyleSheet.create({
@@ -2271,12 +2364,21 @@ const missionStyles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: "row",
-    gap: spacing.xs,
+    gap: spacing.sm,
   },
-  actionBtn: {
-    padding: 6,
-    borderRadius: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
+  editBtn: {
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "rgba(0, 229, 255, 0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(0, 229, 255, 0.3)",
+  },
+  deleteBtn: {
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "rgba(255, 59, 48, 0.1)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 59, 48, 0.3)",
   },
   titleBlock: {
     position: "relative",

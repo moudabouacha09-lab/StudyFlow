@@ -415,12 +415,12 @@ export const HUNTER_EQUIPMENT: EquipmentDefinition[] = [
 
 // ── V5 Coin Reward Constants ──────────────────────────────────────────────
 export const COIN_REWARDS = {
-  daily: 40,
-  fullClear: 100,
-  weekly: 400,
-  boss: 500,
-  gateCleared: 60,
-  achievement: 150,
+  dailyMission: 30,       // 20 × 1.5
+  fullClearance: 90,      // 60 × 1.5
+  weeklyChallenge: 300,   // 200 × 1.5
+  bossDefeat: 300,        // 200 × 1.5
+  gateCleared: 60,        // 40 × 1.5
+  achievement: 120,       // 80 × 1.5
 } as const;
 
 // ── V5 Shadow Army Definitions ───────────────────────────────────────────
@@ -1008,7 +1008,7 @@ function createDailyMission(
     title: title?.trim() || getDefaultMissionTitle(subject, event),
     subject,
     xp: clamp(Math.round(xp), 40, 300),
-    coins: 20,
+    coins: COIN_REWARDS.dailyMission,
     completedAt: null,
     xpAwarded: false,
     editable: true,
@@ -1032,35 +1032,35 @@ export function createDefaultDailyMissions(dateKey: string, rankXP: number = 0):
   return [
     {
       ...createDailyMission(dateKey, 0, subjects[0], xpScale, "auto", undefined, `حل موضوع ${subjects[0]} باك أو 5 تمارين`),
-      coins: COIN_REWARDS.daily,
+      coins: COIN_REWARDS.dailyMission,
       event: getMissionEventForSubject(subjects[0]),
       icon: getMissionIcon(subjects[0], getMissionEventForSubject(subjects[0])),
       accentColor: getMissionAccent(getMissionEventForSubject(subjects[0])),
     },
     {
       ...createDailyMission(dateKey, 1, subjects[1], xpScale, "auto", undefined, `مراجعة درس ${subjects[1]} كامل`),
-      coins: COIN_REWARDS.daily,
+      coins: COIN_REWARDS.dailyMission,
       event: getMissionEventForSubject(subjects[1]),
       icon: getMissionIcon(subjects[1], getMissionEventForSubject(subjects[1])),
       accentColor: getMissionAccent(getMissionEventForSubject(subjects[1])),
     },
     {
       ...createDailyMission(dateKey, 2, subjects[2], xpScale, "auto", undefined, `حل تمارين ${subjects[2]} متنوعة`),
-      coins: COIN_REWARDS.daily,
+      coins: COIN_REWARDS.dailyMission,
       event: getMissionEventForSubject(subjects[2]),
       icon: getMissionIcon(subjects[2], getMissionEventForSubject(subjects[2])),
       accentColor: getMissionAccent(getMissionEventForSubject(subjects[2])),
     },
     {
       ...createDailyMission(dateKey, 3, "Any", xpScale + 20, "auto", undefined, "التحمل: ادرس ساعتين متواصلتين | Endurance: Study 2 Hours"),
-      coins: COIN_REWARDS.daily,
+      coins: COIN_REWARDS.dailyMission,
       event: "hours",
       icon: "⏱️",
       accentColor: getMissionAccent("hours"),
     },
     {
       ...createDailyMission(dateKey, 4, "Bonus", xpScale - 10, "auto", undefined, "الانضباط: ابدأ قبل 8 صباحاً | Discipline: Start Before 8 AM"),
-      coins: COIN_REWARDS.daily,
+      coins: COIN_REWARDS.dailyMission,
       event: "early",
       icon: "🌙",
       accentColor: getMissionAccent("early"),

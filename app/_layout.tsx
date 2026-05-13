@@ -20,6 +20,8 @@ import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-run
 import { Fonts } from "@/constants/theme";
 import { PlanningProvider } from "@/app/context/planning-context";
 import { HunterProvider } from "@/app/context/hunter-context";
+import { AriseOverlay } from "@/components/hunter/arise-overlay";
+import { useHunter } from "@/app/context/hunter-context";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -54,6 +56,17 @@ function applyGlobalTypography() {
     maxFontSizeMultiplier: 1.08,
     style: [{ fontFamily: baseFontFamily, letterSpacing: 0.1 }, TextInputComponent.defaultProps?.style],
   };
+}
+
+function RootAriseOverlay() {
+  const { ariseOverlay, dismissAriseOverlay } = useHunter();
+  return (
+    <AriseOverlay
+      visible={ariseOverlay.visible}
+      shadow={ariseOverlay.shadow}
+      onDismiss={dismissAriseOverlay}
+    />
+  );
 }
 
 export default function RootLayout() {
@@ -140,6 +153,7 @@ export default function RootLayout() {
               <Stack.Screen name="subject/[subjectId]" />
             </Stack>
             <StatusBar style="light" />
+            <RootAriseOverlay />
           </HunterProvider>
         </PlanningProvider>
       </StudyDataProvider>
