@@ -554,14 +554,13 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       let cue: SystemCue | null = null;
 
       if (rankComparison > 0) {
-        cue = after.rank === "SSS" ? "shadow_arise" : "rank_up";
+        cue = "rank_up";
         setRankBurst({ id: createEventId("rank"), rank: after.rank, direction: "up" });
       } else if (rankComparison < 0) {
         setRankBurst({ id: createEventId("rank-down"), rank: after.rank, direction: "down" });
       }
 
       if (unlocked.length > 0) {
-        cue = cue ?? "shadow_arise";
         const equipment = HUNTER_EQUIPMENT.find((item) => item.id === unlocked[unlocked.length - 1]);
         if (equipment) {
           setUnlockBurst({
@@ -752,7 +751,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           profileRef.current = finalProfile;
           setProfile(finalProfile);
           setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
-          void playSystemSound("shadow_arise");
           return;
         }
 
@@ -787,7 +785,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         profileRef.current = finalProfile;
         setProfile(finalProfile);
         setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
-        void playSystemSound("shadow_arise");
       } catch {
         return;
       }
@@ -1422,9 +1419,9 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         } else {
           // All other shadows: directly ARISE animation
           setAriseOverlay({ visible: true, shadow: def });
+          void playSystemSound("shadow_arise");
         }
       }
-      void playSystemSound("shadow_arise");
     },
     [commitProfile],
   );
@@ -1468,7 +1465,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           label: "ARSENAL",
         };
       });
-      void playSystemSound("shadow_arise");
     },
     [commitProfile],
   );
@@ -1483,7 +1479,6 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     if (redGateVideoWatchedDate !== today) {
       setRedGateVideoWatchedDate(today);
       setRedGateVideoVisible(true);
-      void playSystemSound("shadow_arise");
       // Do NOT call startBossBattle yet — called after video finishes
     } else {
       // Already watched today → skip video, go directly
@@ -1503,6 +1498,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseOverlay);
       if (def) {
         setAriseOverlay({ visible: true, shadow: def });
+        void playSystemSound("shadow_arise");
       }
       setPendingAriseOverlay(null);
     }

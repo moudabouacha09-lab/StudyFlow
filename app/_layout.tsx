@@ -74,12 +74,12 @@ function RootOverlays() {
       {/* Videos first (highest priority) */}
       <FullScreenVideo
         visible={redGateVideoVisible}
-        source={require("@/assets/videos/red gate entrance.mov")}
+        source={require("@/assets/videos/red-gate-entrance.mov")}
         onFinish={onRedGateVideoFinish}
       />
       <FullScreenVideo
         visible={igrisVideoVisible}
-        source={require("@/assets/videos/igris arise.mov")}
+        source={require("@/assets/videos/igris-arise.mov")}
         onFinish={onIgrisVideoFinish}
       />
 
