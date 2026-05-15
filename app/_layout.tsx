@@ -21,6 +21,7 @@ import { Fonts } from "@/constants/theme";
 import { PlanningProvider } from "@/app/context/planning-context";
 import { HunterProvider } from "@/app/context/hunter-context";
 import { AriseOverlay } from "@/components/hunter/arise-overlay";
+import { FullScreenVideo } from "@/components/hunter/full-screen-video";
 import { useHunter } from "@/app/context/hunter-context";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -58,14 +59,37 @@ function applyGlobalTypography() {
   };
 }
 
-function RootAriseOverlay() {
-  const { ariseOverlay, dismissAriseOverlay } = useHunter();
+function RootOverlays() {
+  const {
+    ariseOverlay,
+    dismissAriseOverlay,
+    redGateVideoVisible,
+    onRedGateVideoFinish,
+    igrisVideoVisible,
+    onIgrisVideoFinish,
+  } = useHunter();
+
   return (
-    <AriseOverlay
-      visible={ariseOverlay.visible}
-      shadow={ariseOverlay.shadow}
-      onDismiss={dismissAriseOverlay}
-    />
+    <>
+      {/* Videos first (highest priority) */}
+      <FullScreenVideo
+        visible={redGateVideoVisible}
+        source={require("@/assets/videos/red gate entrance.mov")}
+        onFinish={onRedGateVideoFinish}
+      />
+      <FullScreenVideo
+        visible={igrisVideoVisible}
+        source={require("@/assets/videos/igris arise.mov")}
+        onFinish={onIgrisVideoFinish}
+      />
+
+      {/* Then ARISE animation */}
+      <AriseOverlay
+        visible={ariseOverlay.visible}
+        shadow={ariseOverlay.shadow}
+        onDismiss={dismissAriseOverlay}
+      />
+    </>
   );
 }
 
@@ -153,7 +177,7 @@ export default function RootLayout() {
               <Stack.Screen name="subject/[subjectId]" />
             </Stack>
             <StatusBar style="light" />
-            <RootAriseOverlay />
+            <RootOverlays />
           </HunterProvider>
         </PlanningProvider>
       </StudyDataProvider>

@@ -662,7 +662,7 @@ export function WeeklyChallengesPanel() {
 }
 
 export function BossBattlePanel() {
-  const { profile, startBossBattle, defeatBoss } = useHunter();
+  const { profile, startBossBattle, defeatBoss, enterRedGate } = useHunter();
   const [now, setNow] = useState(() => new Date());
   const pulseStyle = usePulse();
   const boss = profile.bossBattle;
@@ -735,7 +735,7 @@ export function BossBattlePanel() {
         <View style={styles.bossActionRow}>
           {!started && gateOpen && !boss.defeated && (
              <Pressable
-               onPress={() => void startBossBattle()}
+               onPress={() => enterRedGate()}
                style={({ pressed }) => [styles.bossEnterBtn, pressed && {opacity: 0.8}]}
              >
                <Text style={styles.bossEnterBtnText}>ENTER GATE</Text>

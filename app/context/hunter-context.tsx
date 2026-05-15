@@ -131,6 +131,11 @@ type HunterContextType = {
   completeExtraGate: (gateId: string) => Promise<void>;
   startBossBattle: () => Promise<void>;
   defeatBoss: () => Promise<void>;
+  enterRedGate: () => void;
+  redGateVideoVisible: boolean;
+  onRedGateVideoFinish: () => void;
+  igrisVideoVisible: boolean;
+  onIgrisVideoFinish: () => void;
   recordEarlyStudyLog: (createdAt?: Date) => Promise<void>;
   syncSubjectProgressAchievement: (allSubjectsReady: boolean) => Promise<void>;
   resetTodayDailyMissions: () => Promise<void>;
@@ -514,6 +519,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   const [unlockBurst, setUnlockBurst] = useState<UnlockBurst | null>(null);
   const [penaltyBurst, setPenaltyBurst] = useState<PenaltyBurst | null>(null);
   const [ariseOverlay, setAriseOverlay] = useState<AriseOverlayState>({ visible: false, shadow: null });
+  const [redGateVideoVisible, setRedGateVideoVisible] = useState(false);
+  const [redGateVideoWatchedDate, setRedGateVideoWatchedDate] = useState<string | null>(null);
+  const [igrisVideoVisible, setIgrisVideoVisible] = useState(false);
+  const [pendingAriseOverlay, setPendingAriseOverlay] = useState<ShadowSoldierId | null>(null);
   const profileRef = useRef(profile);
 
   useEffect(() => {
@@ -695,7 +704,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     };
   }, [emitProfileEvents, isReady]);
 
-  // ── FIX 1: Explicit Penalty Check on Open (only if missions ACTUALLY incomplete) ──
+  // ── FIX 0: Penalty Screen — rewritten from scratch ──
   useEffect(() => {
     if (!isReady) {
       return;
@@ -706,53 +715,79 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         const today = new Date().toDateString();
         const current = profileRef.current;
 
-        // Already showed penalty today → skip
-        if (current.lastPenaltyShownDate === today) {
+        // Already handled today → skip
+        if (current.lastPenaltyShownDate === today) return;
+
+        // Mark as handled immediately to prevent re-firing
+        const markedProfile = { ...current, lastPenaltyShownDate: today };
+        profileRef.current = markedProfile;
+        setProfile(markedProfile);
+
+        // If missions reset today → yesterday's data is gone → check lastPenaltyDate
+        const missionsResetToday =
+          new Date(current.missionsLastReset || 0).toDateString() === today;
+
+        if (missionsResetToday) {
+          // Missions just reset = yesterday incomplete
+          const yesterday = new Date(Date.now() - 86400000).toDateString();
+          const alreadyPenalized =
+            new Date(current.penaltyHistory[current.penaltyHistory.length - 1]?.date || 0).toDateString() === yesterday;
+          if (alreadyPenalized) return;
+
+          const penalizedProfile = deductHunterXP(markedProfile, 200);
+          const record: HunterPenaltyRecord = {
+            id: `penalty-missed-${toHunterDateKey(new Date())}`,
+            date: toHunterDateKey(new Date()),
+            xpDeducted: 200,
+            reason: "daily",
+            rankBefore: current.rank,
+            rankAfter: getRankState(penalizedProfile.totalXP).rank,
+            skippedByArmor: false,
+          };
+          const finalProfile = {
+            ...penalizedProfile,
+            penaltyHistory: [...penalizedProfile.penaltyHistory, record],
+            stats: { ...penalizedProfile.stats, totalPenalties: penalizedProfile.stats.totalPenalties + 1 },
+          };
+          profileRef.current = finalProfile;
+          setProfile(finalProfile);
+          setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
+          void playSystemSound("shadow_arise");
           return;
         }
 
+        // Missions not reset yet = still on today's data
+        // Check if ALL missions are done
+        const allDone = current.dailyMissions.length > 0 &&
+          current.dailyMissions.every(m => m.xpAwarded === true);
+
+        if (allDone) return; // ✅ All done → NO penalty
+
+        // Not all done → penalty
         const yesterday = new Date(Date.now() - 86400000).toDateString();
+        const alreadyPenalized =
+          new Date(current.penaltyHistory[current.penaltyHistory.length - 1]?.date || 0).toDateString() === yesterday;
+        if (alreadyPenalized) return;
 
-        // Find missions that were completed yesterday
-        const yesterdayMissions = current.dailyMissions.filter(m => {
-          const d = new Date(m.completedAt || 0).toDateString();
-          return d === yesterday;
-        });
-
-        const allCompleted =
-          yesterdayMissions.length >= 5 &&
-          yesterdayMissions.every(m => m.xpAwarded);
-
-        if (!allCompleted && current.lastStudyDate !== today) {
-          // Show penalty screen
-          setPenaltyBurst({
-            id: `penalty-missed-${Date.now()}`,
-            record: {
-              id: `penalty-missed-${toHunterDateKey(new Date())}`,
-              date: toHunterDateKey(new Date()),
-              xpDeducted: 200,
-              reason: "daily",
-              rankBefore: current.rank,
-              rankAfter: current.rank,
-              skippedByArmor: false,
-            },
-          });
-
-          const nextProfile = {
-            ...current,
-            lastPenaltyShownDate: today,
-          };
-          profileRef.current = nextProfile;
-          setProfile(nextProfile);
-        } else {
-          // Completed → mark shown so it never fires again today
-          const nextProfile = {
-            ...current,
-            lastPenaltyShownDate: today,
-          };
-          profileRef.current = nextProfile;
-          setProfile(nextProfile);
-        }
+        const penalizedProfile = deductHunterXP(markedProfile, 200);
+        const record: HunterPenaltyRecord = {
+          id: `penalty-missed-${toHunterDateKey(new Date())}`,
+          date: toHunterDateKey(new Date()),
+          xpDeducted: 200,
+          reason: "daily",
+          rankBefore: current.rank,
+          rankAfter: getRankState(penalizedProfile.totalXP).rank,
+          skippedByArmor: false,
+        };
+        const finalProfile = {
+          ...penalizedProfile,
+          penaltyHistory: [...penalizedProfile.penaltyHistory, record],
+          stats: { ...penalizedProfile.stats, totalPenalties: penalizedProfile.stats.totalPenalties + 1 },
+        };
+        profileRef.current = finalProfile;
+        setProfile(finalProfile);
+        setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
+        void playSystemSound("shadow_arise");
       } catch {
         return;
       }
@@ -1378,9 +1413,16 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           label: "SHADOW ARISE",
         };
       });
-      // Show ARISE overlay
+
       if (def) {
-        setAriseOverlay({ visible: true, shadow: def });
+        if (soldierId === "igris") {
+          // Igris: video FIRST then animation
+          setIgrisVideoVisible(true);
+          setPendingAriseOverlay("igris");
+        } else {
+          // All other shadows: directly ARISE animation
+          setAriseOverlay({ visible: true, shadow: def });
+        }
       }
       void playSystemSound("shadow_arise");
     },
@@ -1435,6 +1477,37 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     setAriseOverlay({ visible: false, shadow: null });
   }, []);
 
+  // FIX 3: Red Gate video — first enter per day only
+  const enterRedGate = useCallback(() => {
+    const today = new Date().toDateString();
+    if (redGateVideoWatchedDate !== today) {
+      setRedGateVideoWatchedDate(today);
+      setRedGateVideoVisible(true);
+      void playSystemSound("shadow_arise");
+      // Do NOT call startBossBattle yet — called after video finishes
+    } else {
+      // Already watched today → skip video, go directly
+      void startBossBattle();
+    }
+  }, [redGateVideoWatchedDate, startBossBattle]);
+
+  const onRedGateVideoFinish = useCallback(() => {
+    setRedGateVideoVisible(false);
+    void startBossBattle();
+  }, [startBossBattle]);
+
+  // FIX 4: Igris video → ARISE animation (sequential)
+  const onIgrisVideoFinish = useCallback(() => {
+    setIgrisVideoVisible(false);
+    if (pendingAriseOverlay) {
+      const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseOverlay);
+      if (def) {
+        setAriseOverlay({ visible: true, shadow: def });
+      }
+      setPendingAriseOverlay(null);
+    }
+  }, [pendingAriseOverlay]);
+
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
     const dailyXPCap = getDailyXPCap(profile);
@@ -1467,6 +1540,11 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       completeExtraGate,
       startBossBattle,
       defeatBoss,
+      enterRedGate,
+      redGateVideoVisible,
+      onRedGateVideoFinish,
+      igrisVideoVisible,
+      onIgrisVideoFinish,
       recordEarlyStudyLog,
       syncSubjectProgressAchievement,
       resetTodayDailyMissions,
@@ -1487,11 +1565,16 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       deleteDailyMission,
       dismissAriseOverlay,
       enterExtraGate,
+      enterRedGate,
       completeExtraGate,
+      igrisVideoVisible,
       isReady,
+      onIgrisVideoFinish,
+      onRedGateVideoFinish,
       profile,
       purchaseLegendaryWeapon,
       recordEarlyStudyLog,
+      redGateVideoVisible,
       resetFullHunterProfile,
       resetHunterAchievementsAndTrophies,
       resetTodayDailyMissions,
