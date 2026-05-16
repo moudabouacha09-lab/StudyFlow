@@ -8,7 +8,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
+  Alert,
   type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
@@ -997,7 +999,7 @@ export function RunesGalleryPanel() {
 
 // ── V5: Shadow Army Panel ─────────────────────────────────────────────────
 export function ShadowArmyPanel() {
-  const { profile, ariseShadow } = useHunter();
+  const { profile, ariseShadow, sellShadow } = useHunter();
   const arisenCount = profile.shadowArmy.filter((s) => s.arisen).length;
 
   return (
@@ -1042,7 +1044,34 @@ export function ShadowArmyPanel() {
                 )}
               </View>
               {soldier.arisen ? (
-                <Text style={v5Styles.arisenBadge}>ARISEN</Text>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text style={v5Styles.arisenBadge}>ARISEN</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Alert.alert(
+                        'إطلاق سراح الظل',
+                        `هل تريد إطلاق سراح ${soldier.name}؟ ستحصل على ${Math.floor(soldier.requiredCoins * 0.5)} 🪙`,
+                        [
+                          { text: 'إلغاء', style: 'cancel' },
+                          { text: 'إطلاق', style: 'destructive', onPress: () => void sellShadow(soldier.id) }
+                        ]
+                      );
+                    }}
+                    style={{
+                      backgroundColor: 'rgba(255,50,50,0.15)',
+                      borderColor: '#ff3333',
+                      borderWidth: 1,
+                      borderRadius: 6,
+                      paddingVertical: 4,
+                      paddingHorizontal: 8,
+                      marginTop: 4,
+                    }}
+                  >
+                    <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
+                      إطلاق ({Math.floor(soldier.requiredCoins * 0.5)} 🪙)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               ) : canArise ? (
                 <Pressable onPress={() => void ariseShadow(soldier.id)}>
                   <Text style={v5Styles.ariseBadge}>ARISE!</Text>
@@ -1109,7 +1138,7 @@ export function SkillTreePanel() {
 
 // ── V5: Legendary Arsenal Panel ───────────────────────────────────────────
 export function LegendaryArsenalPanel() {
-  const { profile, purchaseLegendaryWeapon } = useHunter();
+  const { profile, purchaseLegendaryWeapon, sellWeapon } = useHunter();
 
   return (
     <SystemPanel>
@@ -1153,9 +1182,69 @@ export function LegendaryArsenalPanel() {
                 )}
               </View>
               {equipped ? (
-                <Text style={v5Styles.equippedBadge}>EQUIPPED</Text>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text style={v5Styles.equippedBadge}>EQUIPPED</Text>
+                  {profile.legendaryWeapons.length > 1 && (
+                    <TouchableOpacity
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        Alert.alert(
+                          'بيع السلاح',
+                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.5)} 🪙`,
+                          [
+                            { text: 'إلغاء', style: 'cancel' },
+                            { text: 'بيع', style: 'destructive', onPress: () => void sellWeapon(weapon.id) }
+                          ]
+                        );
+                      }}
+                      style={{
+                        backgroundColor: 'rgba(255,50,50,0.15)',
+                        borderColor: '#ff3333',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        paddingVertical: 4,
+                        paddingHorizontal: 8,
+                        marginTop: 4,
+                      }}
+                    >
+                      <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
+                        بيع ({Math.floor(weapon.cost * 0.5)} 🪙)
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               ) : owned ? (
-                <Text style={v5Styles.ownedBadge}>OWNED</Text>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text style={v5Styles.ownedBadge}>OWNED</Text>
+                  {profile.legendaryWeapons.length > 1 && (
+                    <TouchableOpacity
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        Alert.alert(
+                          'بيع السلاح',
+                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.5)} 🪙`,
+                          [
+                            { text: 'إلغاء', style: 'cancel' },
+                            { text: 'بيع', style: 'destructive', onPress: () => void sellWeapon(weapon.id) }
+                          ]
+                        );
+                      }}
+                      style={{
+                        backgroundColor: 'rgba(255,50,50,0.15)',
+                        borderColor: '#ff3333',
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        paddingVertical: 4,
+                        paddingHorizontal: 8,
+                        marginTop: 4,
+                      }}
+                    >
+                      <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
+                        بيع ({Math.floor(weapon.cost * 0.5)} 🪙)
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               ) : null}
             </Pressable>
           );

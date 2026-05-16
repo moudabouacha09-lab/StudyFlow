@@ -1,16 +1,21 @@
-import React, { useEffect, useCallback } from 'react';
-import { Modal, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useEffect, useRef, useCallback } from 'react';
+import {
+  Modal, StyleSheet, View, TouchableOpacity,
+  StatusBar, Platform
+} from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
 interface FullScreenVideoProps {
   visible: boolean;
-  source: any;
+  source: number; // require() result
   onFinish: () => void;
 }
 
 export const FullScreenVideo: React.FC<FullScreenVideoProps> = ({
   visible, source, onFinish
 }) => {
+  const finishCalledRef = useRef(false);
+
   const player = useVideoPlayer(source, p => {
     p.loop = false;
     p.muted = false;
@@ -18,61 +23,91 @@ export const FullScreenVideo: React.FC<FullScreenVideoProps> = ({
   });
 
   const handleFinish = useCallback(() => {
-    try {
-      player.pause();
-    } catch {}
+    if (finishCalledRef.current) return;
+    finishCalledRef.current = true;
+    try { player.pause(); } catch {}
     onFinish();
-  }, [onFinish]);
+  }, [onFinish, player]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      finishCalledRef.current = false;
+      try { player.pause(); } catch {}
+      return;
+    }
 
-    // Small delay before playing to ensure Modal is mounted
-    const timeout = setTimeout(() => {
-      try { player.play(); } catch {}
-    }, 100);
+    finishCalledRef.current = false;
 
-    // Listen for video end
-    let sub: any;
+    // Delay play to ensure Modal is fully mounted and visible
+    const playTimeout = setTimeout(() => {
+      try {
+        player.currentTime = 0;
+        player.play();
+      } catch (e) {
+        console.warn('Video play error:', e);
+        handleFinish(); // fallback
+      }
+    }, 300);
+
+    // Listen for end using correct event
+    let subscription: any;
     try {
-      sub = player.addListener('playToEnd', () => {
-        handleFinish();
-      });
-    } catch {}
+      subscription = player.addListener('playToEnd', handleFinish);
+    } catch {
+      // If playToEnd not available, use statusChange
+      try {
+        subscription = player.addListener('statusChange', (status: any) => {
+          if (status === 'idle' || status === 'readyToPlay') return;
+          if (status === 'error') handleFinish();
+        });
+      } catch {}
+    }
 
-    // Safety fallback: if video fails or gets stuck → auto-finish after 30s
-    const fallback = setTimeout(handleFinish, 30000);
+    // Safety fallback: max 60 seconds then auto-finish
+    const fallbackTimeout = setTimeout(handleFinish, 60000);
 
     return () => {
-      clearTimeout(timeout);
-      clearTimeout(fallback);
-      try { sub?.remove(); } catch {}
+      clearTimeout(playTimeout);
+      clearTimeout(fallbackTimeout);
+      try { subscription?.remove(); } catch {}
     };
   }, [visible]);
 
-  if (!visible) return null;
-
+  // CRITICAL: Always render Modal but control visibility
+  // Do NOT return null when not visible — causes white screen flash
   return (
     <Modal
       visible={visible}
       transparent={false}
-      animationType="fade"
+      animationType="none"
       statusBarTranslucent
+      hardwareAccelerated
       onRequestClose={handleFinish}
     >
-      <TouchableOpacity
-        style={StyleSheet.absoluteFillObject}
-        activeOpacity={1}
-        onPress={handleFinish}
-      >
+      <StatusBar hidden />
+      <View style={styles.container}>
         <VideoView
           player={player}
           style={StyleSheet.absoluteFillObject}
           contentFit="cover"
           nativeControls={false}
           allowsFullscreen={false}
+          allowsPictureInPicture={false}
         />
-      </TouchableOpacity>
+        {/* Tap to skip overlay */}
+        <TouchableOpacity
+          style={StyleSheet.absoluteFillObject}
+          activeOpacity={1}
+          onPress={handleFinish}
+        />
+      </View>
     </Modal>
   );
 };
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+});

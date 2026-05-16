@@ -24,6 +24,11 @@ import { AriseOverlay } from "@/components/hunter/arise-overlay";
 import { FullScreenVideo } from "@/components/hunter/full-screen-video";
 import { useHunter } from "@/app/context/hunter-context";
 
+// Video sources MUST be required at module level (outside component)
+// Inline require() causes silent failures on Android with expo-video
+const RED_GATE_VIDEO = require('@/assets/videos/red-gate-entrance.mov');
+const IGRIS_VIDEO = require('@/assets/videos/igris-arise.mov');
+
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -71,19 +76,21 @@ function RootOverlays() {
 
   return (
     <>
-      {/* Videos first (highest priority) */}
+      {/* Layer 1: Red Gate Video (highest z-order) */}
       <FullScreenVideo
         visible={redGateVideoVisible}
-        source={require("@/assets/videos/red-gate-entrance.mov")}
+        source={RED_GATE_VIDEO}
         onFinish={onRedGateVideoFinish}
       />
+
+      {/* Layer 2: Igris Video */}
       <FullScreenVideo
         visible={igrisVideoVisible}
-        source={require("@/assets/videos/igris-arise.mov")}
+        source={IGRIS_VIDEO}
         onFinish={onIgrisVideoFinish}
       />
 
-      {/* Then ARISE animation */}
+      {/* Layer 3: ARISE Animation */}
       <AriseOverlay
         visible={ariseOverlay.visible}
         shadow={ariseOverlay.shadow}

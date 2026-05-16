@@ -21,6 +21,17 @@ function getPopupPlayer() {
 }
 
 export function useSystemSound() {
+  const playerRef = useRef<AudioPlayer | null>(null);
+
+  useEffect(() => {
+    // Eagerly initialize the player on mount
+    try {
+      playerRef.current = getPopupPlayer();
+    } catch (e) {
+      console.warn("System sound init error:", e);
+    }
+  }, []);
+
   const playSystemSound = useCallback(async () => {
     try {
       if (Platform.OS === "web") {
@@ -35,11 +46,11 @@ export function useSystemSound() {
         shouldRouteThroughEarpiece: false,
       });
 
-      const player = getPopupPlayer();
+      const player = playerRef.current ?? getPopupPlayer();
       await player.seekTo(0);
       player.play();
-    } catch {
-      return;
+    } catch (e) {
+      console.warn("System sound play error:", e);
     }
   }, []);
 

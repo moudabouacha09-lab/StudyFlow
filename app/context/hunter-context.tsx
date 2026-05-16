@@ -18,6 +18,7 @@ import {
   Animated,
   AppState,
   Easing,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -144,6 +145,8 @@ type HunterContextType = {
   ariseShadow: (soldierId: ShadowSoldierId) => Promise<void>;
   upgradeSkill: (skillId: SkillId) => Promise<void>;
   purchaseLegendaryWeapon: (weaponId: LegendaryWeaponId) => Promise<void>;
+  sellWeapon: (weaponId: LegendaryWeaponId) => Promise<void>;
+  sellShadow: (soldierId: ShadowSoldierId) => Promise<void>;
 };
 
 const HunterContext = createContext<HunterContextType | undefined>(undefined);
@@ -437,7 +440,9 @@ type SystemCue =
   | "boss_clear"
   | "daily_clear"
   | "rank_up"
-  | "shadow_arise";
+  | "shadow_arise"
+  | "gate_clear"
+  | "penalty";
 
 const SYSTEM_SOUND_ASSETS: Record<SystemCue, number> = {
   boss_start: require("../../assets/sounds/Hearbeat.mp3"),
@@ -445,6 +450,8 @@ const SYSTEM_SOUND_ASSETS: Record<SystemCue, number> = {
   daily_clear: require("../../assets/sounds/sword_slash.mp3"),
   rank_up: require("../../assets/sounds/levelup.mp3"),
   shadow_arise: require("../../assets/sounds/arise.mp3"),
+  gate_clear: require("../../assets/sounds/system pop-up.mp3"),
+  penalty: require("../../assets/sounds/system pop-up.mp3"),
 };
 
 let sharedSystemAudioPlayer: AudioPlayer | null = null;
@@ -523,6 +530,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   const [redGateVideoWatchedDate, setRedGateVideoWatchedDate] = useState<string | null>(null);
   const [igrisVideoVisible, setIgrisVideoVisible] = useState(false);
   const [pendingAriseOverlay, setPendingAriseOverlay] = useState<ShadowSoldierId | null>(null);
+  const [showBossEnterAnimation, setShowBossEnterAnimation] = useState(false);
   const profileRef = useRef(profile);
 
   useEffect(() => {
@@ -573,6 +581,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
       const penalties = getPenaltyDiff(before, after);
       if (penalties.length > 0) {
+        void playSystemSound("penalty");
         setPenaltyBurst({
           id: createEventId("penalty"),
           record: penalties[penalties.length - 1],
@@ -585,6 +594,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         cue = "boss_start";
       } else if (!cue && label === "DAILY QUEST" && awardedXP > 0) {
         cue = "daily_clear";
+      } else if (!cue && label === "EXTRA GATE" && awardedXP > 0) {
+        cue = "gate_clear";
       }
 
       if (cue) {
@@ -1469,6 +1480,61 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     [commitProfile],
   );
 
+  const sellWeapon = useCallback(
+    async (weaponId: LegendaryWeaponId) => {
+      await commitProfile((currentProfile) => {
+        const ownedWeapons = currentProfile.legendaryWeapons || [];
+        if (!ownedWeapons.includes(weaponId)) return { profile: currentProfile, awardedXP: 0 };
+        if (ownedWeapons.length <= 1) return { profile: currentProfile, awardedXP: 0 }; // Cannot sell last owned weapon
+
+        const weapon = LEGENDARY_WEAPONS.find((w) => w.id === weaponId);
+        if (!weapon) return { profile: currentProfile, awardedXP: 0 };
+
+        const refund = Math.floor(weapon.cost * 0.5);
+        const nextWeapons = ownedWeapons.filter((w) => w !== weaponId);
+        
+        return {
+          profile: addHunterCoins({
+            ...currentProfile,
+            legendaryWeapons: nextWeapons,
+            equippedLegendary: currentProfile.equippedLegendary === weaponId
+              ? nextWeapons[0] || null
+              : currentProfile.equippedLegendary,
+          }, refund),
+          awardedXP: 0,
+          label: "SYSTEM",
+        };
+      });
+    },
+    [commitProfile],
+  );
+
+  const sellShadow = useCallback(
+    async (soldierId: ShadowSoldierId) => {
+      await commitProfile((currentProfile) => {
+        const shadow = currentProfile.shadowArmy.find((s) => s.id === soldierId);
+        if (!shadow || !shadow.arisen) return { profile: currentProfile, awardedXP: 0 };
+
+        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
+        if (!def) return { profile: currentProfile, awardedXP: 0 };
+
+        const refund = Math.floor(def.requiredCoins * 0.5);
+        
+        return {
+          profile: addHunterCoins({
+            ...currentProfile,
+            shadowArmy: currentProfile.shadowArmy.map((s) => 
+              s.id === soldierId ? { ...s, arisen: false, arisenAt: null } : s
+            ),
+          }, refund),
+          awardedXP: 0,
+          label: "SYSTEM",
+        };
+      });
+    },
+    [commitProfile],
+  );
+
   const dismissAriseOverlay = useCallback(() => {
     setAriseOverlay({ visible: false, shadow: null });
   }, []);
@@ -1488,20 +1554,34 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const onRedGateVideoFinish = useCallback(() => {
     setRedGateVideoVisible(false);
-    void startBossBattle();
+
+    // Step 1: Short delay for Modal to close
+    setTimeout(() => {
+      // Step 2: Show red gate enter animation
+      setShowBossEnterAnimation(true);
+
+      // Step 3: After animation completes (2 seconds) → start timer
+      setTimeout(() => {
+        setShowBossEnterAnimation(false);
+        void startBossBattle();
+      }, 2000);
+    }, 200);
   }, [startBossBattle]);
 
   // FIX 4: Igris video → ARISE animation (sequential)
   const onIgrisVideoFinish = useCallback(() => {
     setIgrisVideoVisible(false);
-    if (pendingAriseOverlay) {
-      const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseOverlay);
-      if (def) {
-        setAriseOverlay({ visible: true, shadow: def });
-        void playSystemSound("shadow_arise");
+    // Small delay before arise animation so Modal has time to close
+    setTimeout(() => {
+      if (pendingAriseOverlay) {
+        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseOverlay);
+        if (def) {
+          void playSystemSound("shadow_arise");
+          setAriseOverlay({ visible: true, shadow: def });
+        }
+        setPendingAriseOverlay(null);
       }
-      setPendingAriseOverlay(null);
-    }
+    }, 200);
   }, [pendingAriseOverlay]);
 
   const summary = useMemo<HunterProfileSummary>(() => {
@@ -1549,6 +1629,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       ariseShadow,
       upgradeSkill,
       purchaseLegendaryWeapon,
+      sellWeapon,
+      sellShadow,
     }),
     [
       addDailyMission,
@@ -1579,6 +1661,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       syncSubjectProgressAchievement,
       updateDailyMission,
       upgradeSkill,
+      sellWeapon,
+      sellShadow,
     ],
   );
 
@@ -1597,6 +1681,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         onUnlockDone={() => setUnlockBurst(null)}
         onPenaltyDone={() => setPenaltyBurst(null)}
       />
+      <BossEnterAnimation visible={showBossEnterAnimation} />
     </HunterContext.Provider>
   );
 }
@@ -2232,5 +2317,120 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     textAlign: "center",
     fontFamily: Fonts.mono,
+  },
+});
+
+// ── Boss Enter Animation (shown after Red Gate video, before timer) ──────
+function BossEnterAnimation({ visible }: { visible: boolean }) {
+  const pulseAnim = useRef(new Animated.Value(0.6)).current;
+  const textScale = useRef(new Animated.Value(0.3)).current;
+  const textOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) {
+      pulseAnim.setValue(0.6);
+      textScale.setValue(0.3);
+      textOpacity.setValue(0);
+      return;
+    }
+
+    // Red background pulse
+    const bgPulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0.6,
+          duration: 400,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    bgPulse.start();
+
+    // Text entrance
+    Animated.parallel([
+      Animated.spring(textScale, {
+        toValue: 1,
+        friction: 5,
+        tension: 60,
+        useNativeDriver: true,
+      }),
+      Animated.timing(textOpacity, {
+        toValue: 1,
+        duration: 400,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    return () => {
+      bgPulse.stop();
+    };
+  }, [visible, pulseAnim, textScale, textOpacity]);
+
+  if (!visible) return null;
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => {}}
+    >
+      <Animated.View
+        style={[
+          bossEnterStyles.container,
+          { opacity: pulseAnim },
+        ]}
+      >
+        <Animated.View
+          style={{
+            transform: [{ scale: textScale }],
+            opacity: textOpacity,
+            alignItems: "center",
+            gap: 16,
+          }}
+        >
+          <Text style={bossEnterStyles.icon}>⚔️</Text>
+          <Text style={bossEnterStyles.title}>RED GATE OPENED</Text>
+          <Text style={bossEnterStyles.subtitle}>
+            البوابة فُتحت — اثبت أنك صياد
+          </Text>
+        </Animated.View>
+      </Animated.View>
+    </Modal>
+  );
+}
+
+const bossEnterStyles = StyleSheet.create({
+  container: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "#1a0000",
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 2,
+    borderColor: "#ff2244",
+  },
+  icon: {
+    fontSize: 64,
+  },
+  title: {
+    fontFamily: Fonts.mono,
+    fontSize: 28,
+    color: "#ff2244",
+    fontWeight: "900",
+    letterSpacing: 6,
+    textAlign: "center",
+  },
+  subtitle: {
+    fontSize: 18,
+    color: "#fecaca",
+    fontWeight: "700",
+    textAlign: "center",
+    writingDirection: "rtl",
   },
 });
