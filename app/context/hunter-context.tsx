@@ -29,6 +29,7 @@ import {
 
 import { usePlanning } from "@/app/context/planning-context";
 import { loadJsonStorage, saveJsonStorage } from "@/lib/offline/async-storage";
+import { playSystemSoundGlobal, preloadSystemSound } from "@/lib/use-system-sound";
 import {
   ACHIEVEMENT_XP_REWARD,
   COIN_REWARDS,
@@ -135,8 +136,8 @@ type HunterContextType = {
   enterRedGate: () => void;
   redGateVideoVisible: boolean;
   onRedGateVideoFinish: () => void;
-  igrisVideoVisible: boolean;
-  onIgrisVideoFinish: () => void;
+  shadowVideoVisible: ShadowSoldierId | null;
+  onShadowVideoFinish: () => void;
   recordEarlyStudyLog: (createdAt?: Date) => Promise<void>;
   syncSubjectProgressAchievement: (allSubjectsReady: boolean) => Promise<void>;
   resetTodayDailyMissions: () => Promise<void>;
@@ -154,6 +155,13 @@ const HunterContext = createContext<HunterContextType | undefined>(undefined);
 function createEventId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+const SHADOW_VIDEOS: Partial<Record<ShadowSoldierId, true>> = {
+  igris: true,
+  greed: true,
+  beru: true,
+  bellion: true,
+};
 
 function includesBacTopic(value: string) {
   const normalized = value.toLowerCase();
@@ -440,22 +448,19 @@ type SystemCue =
   | "boss_clear"
   | "daily_clear"
   | "rank_up"
-  | "shadow_arise"
-  | "gate_clear"
-  | "penalty";
+  | "shadow_arise";
 
 const SYSTEM_SOUND_ASSETS: Record<SystemCue, number> = {
   boss_start: require("../../assets/sounds/Hearbeat.mp3"),
   boss_clear: require("../../assets/sounds/levelup.mp3"),
-  daily_clear: require("../../assets/sounds/sword_slash.mp3"),
+  daily_clear: require("../../assets/sounds/sword-slash.mp3"),
   rank_up: require("../../assets/sounds/levelup.mp3"),
   shadow_arise: require("../../assets/sounds/arise.mp3"),
-  gate_clear: require("../../assets/sounds/system pop-up.mp3"),
-  penalty: require("../../assets/sounds/system pop-up.mp3"),
 };
 
 let sharedSystemAudioPlayer: AudioPlayer | null = null;
 let sharedSystemAudioCue: SystemCue | null = null;
+let dungeonAmbientPlayer: AudioPlayer | null = null;
 
 function getSystemAudioPlayer(cue: SystemCue) {
   if (!sharedSystemAudioPlayer) {
@@ -497,6 +502,46 @@ async function playSystemSound(cue: SystemCue) {
   }
 }
 
+async function startDungeonAmbient() {
+  try {
+    if (Platform.OS === "web" || dungeonAmbientPlayer) {
+      return;
+    }
+
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      allowsRecording: false,
+      shouldPlayInBackground: false,
+      interruptionMode: "duckOthers",
+      shouldRouteThroughEarpiece: false,
+    });
+
+    dungeonAmbientPlayer = createAudioPlayer(
+      require("../../assets/sounds/dungeon-ambient.mp3"),
+      {
+        keepAudioSessionActive: false,
+        updateInterval: 500,
+      },
+    );
+    dungeonAmbientPlayer.loop = true;
+    dungeonAmbientPlayer.volume = 0.4;
+    dungeonAmbientPlayer.play();
+  } catch (e) {
+    console.warn("[DungeonAmbient] Error:", e);
+  }
+}
+
+async function stopDungeonAmbient() {
+  try {
+    dungeonAmbientPlayer?.pause();
+    dungeonAmbientPlayer?.remove();
+  } catch {
+    return;
+  } finally {
+    dungeonAmbientPlayer = null;
+  }
+}
+
 function isExtraGateExpired(gate: ExtraGate, now: Date) {
   if (gate.completedAt || !gate.expiresAt) {
     return false;
@@ -528,14 +573,18 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   const [ariseOverlay, setAriseOverlay] = useState<AriseOverlayState>({ visible: false, shadow: null });
   const [redGateVideoVisible, setRedGateVideoVisible] = useState(false);
   const [redGateVideoWatchedDate, setRedGateVideoWatchedDate] = useState<string | null>(null);
-  const [igrisVideoVisible, setIgrisVideoVisible] = useState(false);
-  const [pendingAriseOverlay, setPendingAriseOverlay] = useState<ShadowSoldierId | null>(null);
+  const [shadowVideoVisible, setShadowVideoVisible] = useState<ShadowSoldierId | null>(null);
+  const [pendingAriseShadow, setPendingAriseShadow] = useState<ShadowSoldierId | null>(null);
   const [showBossEnterAnimation, setShowBossEnterAnimation] = useState(false);
   const profileRef = useRef(profile);
 
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
+
+  useEffect(() => {
+    void preloadSystemSound();
+  }, []);
 
   const pushXPBurst = useCallback((amount: number, label = "SYSTEM") => {
     if (amount <= 0) {
@@ -560,8 +609,10 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       const unlocked = getUnlockedEquipmentDiff(before, after);
       const rankComparison = compareRanks(after.rank, before.rank);
       let cue: SystemCue | null = null;
+      let shouldPlayPopup = false;
 
       if (rankComparison > 0) {
+        shouldPlayPopup = true;
         cue = "rank_up";
         setRankBurst({ id: createEventId("rank"), rank: after.rank, direction: "up" });
       } else if (rankComparison < 0) {
@@ -581,7 +632,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
       const penalties = getPenaltyDiff(before, after);
       if (penalties.length > 0) {
-        void playSystemSound("penalty");
+        shouldPlayPopup = true;
+        void playSystemSoundGlobal();
         setPenaltyBurst({
           id: createEventId("penalty"),
           record: penalties[penalties.length - 1],
@@ -594,8 +646,14 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         cue = "boss_start";
       } else if (!cue && label === "DAILY QUEST" && awardedXP > 0) {
         cue = "daily_clear";
-      } else if (!cue && label === "EXTRA GATE" && awardedXP > 0) {
-        cue = "gate_clear";
+      }
+
+      if (label === "BOSS SLAIN" || (label === "EXTRA GATE" && awardedXP > 0)) {
+        shouldPlayPopup = true;
+      }
+
+      if (shouldPlayPopup) {
+        void playSystemSoundGlobal();
       }
 
       if (cue) {
@@ -714,6 +772,43 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     };
   }, [emitProfileEvents, isReady]);
 
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+
+    const syncDungeonAmbient = () => {
+      const current = profileRef.current;
+      const hasStarted = Boolean(current.bossBattle.startedAt);
+      const hasExpired =
+        current.bossBattle.endsAt != null &&
+        new Date(current.bossBattle.endsAt).getTime() <= Date.now();
+
+      if (hasStarted && !current.bossBattle.defeated && !hasExpired) {
+        void startDungeonAmbient();
+      } else {
+        void stopDungeonAmbient();
+      }
+    };
+
+    syncDungeonAmbient();
+
+    const intervalId = setInterval(syncDungeonAmbient, 1000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncDungeonAmbient();
+      } else {
+        void stopDungeonAmbient();
+      }
+    });
+
+    return () => {
+      clearInterval(intervalId);
+      subscription.remove();
+      void stopDungeonAmbient();
+    };
+  }, [isReady, profile.bossBattle.defeated, profile.bossBattle.endsAt, profile.bossBattle.startedAt]);
+
   // ── FIX 0: Penalty Screen — rewritten from scratch ──
   useEffect(() => {
     if (!isReady) {
@@ -761,6 +856,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
           };
           profileRef.current = finalProfile;
           setProfile(finalProfile);
+          await playSystemSoundGlobal();
           setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
           return;
         }
@@ -795,6 +891,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         };
         profileRef.current = finalProfile;
         setProfile(finalProfile);
+        await playSystemSoundGlobal();
         setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
       } catch {
         return;
@@ -1176,6 +1273,13 @@ export function HunterProvider({ children }: { children: ReactNode }) {
 
   const completeExtraGate = useCallback(
     async (gateId: string) => {
+      const now = new Date();
+      const gate = profileRef.current.extraGates.find((entry) => entry.id === gateId);
+      if (!gate || !gate.active || gate.completedAt || isExtraGateExpired(gate, now)) {
+        return;
+      }
+
+      void playSystemSoundGlobal();
       await commitProfile((currentProfile, now) => {
         const gate = currentProfile.extraGates.find((entry) => entry.id === gateId);
         if (!gate || !gate.active || gate.completedAt || isExtraGateExpired(gate, now)) {
@@ -1238,6 +1342,17 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   }, [commitProfile]);
 
   const defeatBoss = useCallback(async () => {
+    const current = profileRef.current;
+    const now = new Date();
+    if (
+      !isBossWindowOpen(current, now) ||
+      current.bossBattle.defeated ||
+      !current.bossBattle.startedAt
+    ) {
+      return;
+    }
+
+    void playSystemSoundGlobal();
     await commitProfile((currentProfile, now) => {
       if (
         !isBossWindowOpen(currentProfile, now) ||
@@ -1305,6 +1420,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         label: "BOSS SLAIN",
       };
     });
+    void stopDungeonAmbient();
   }, [commitProfile]);
 
   const recordEarlyStudyLog = useCallback(
@@ -1423,14 +1539,13 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       });
 
       if (def) {
-        if (soldierId === "igris") {
-          // Igris: video FIRST then animation
-          setIgrisVideoVisible(true);
-          setPendingAriseOverlay("igris");
+        if (SHADOW_VIDEOS[soldierId]) {
+          setPendingAriseShadow(soldierId);
+          setTimeout(() => setShadowVideoVisible(soldierId), 50);
         } else {
-          // All other shadows: directly ARISE animation
-          setAriseOverlay({ visible: true, shadow: def });
+          void playSystemSoundGlobal();
           void playSystemSound("shadow_arise");
+          setAriseOverlay({ visible: true, shadow: def });
         }
       }
     },
@@ -1544,6 +1659,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     const today = new Date().toDateString();
     if (redGateVideoWatchedDate !== today) {
       setRedGateVideoWatchedDate(today);
+      void playSystemSoundGlobal();
       setRedGateVideoVisible(true);
       // Do NOT call startBossBattle yet — called after video finishes
     } else {
@@ -1569,20 +1685,21 @@ export function HunterProvider({ children }: { children: ReactNode }) {
   }, [startBossBattle]);
 
   // FIX 4: Igris video → ARISE animation (sequential)
-  const onIgrisVideoFinish = useCallback(() => {
-    setIgrisVideoVisible(false);
+  const onShadowVideoFinish = useCallback(() => {
+    setShadowVideoVisible(null);
     // Small delay before arise animation so Modal has time to close
     setTimeout(() => {
-      if (pendingAriseOverlay) {
-        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseOverlay);
+      if (pendingAriseShadow) {
+        const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === pendingAriseShadow);
         if (def) {
+          void playSystemSoundGlobal();
           void playSystemSound("shadow_arise");
           setAriseOverlay({ visible: true, shadow: def });
         }
-        setPendingAriseOverlay(null);
+        setPendingAriseShadow(null);
       }
     }, 200);
-  }, [pendingAriseOverlay]);
+  }, [pendingAriseShadow]);
 
   const summary = useMemo<HunterProfileSummary>(() => {
     const rankState = getRankState(profile.totalXP);
@@ -1619,8 +1736,8 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       enterRedGate,
       redGateVideoVisible,
       onRedGateVideoFinish,
-      igrisVideoVisible,
-      onIgrisVideoFinish,
+      shadowVideoVisible,
+      onShadowVideoFinish,
       recordEarlyStudyLog,
       syncSubjectProgressAchievement,
       resetTodayDailyMissions,
@@ -1645,9 +1762,9 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       enterExtraGate,
       enterRedGate,
       completeExtraGate,
-      igrisVideoVisible,
+      shadowVideoVisible,
       isReady,
-      onIgrisVideoFinish,
+      onShadowVideoFinish,
       onRedGateVideoFinish,
       profile,
       purchaseLegendaryWeapon,

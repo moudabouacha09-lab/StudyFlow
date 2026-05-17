@@ -17,6 +17,7 @@ import {
 import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { StudyDataProvider } from "@/app/context/study-data-context";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
+import { preloadSystemSound } from "@/lib/use-system-sound";
 import { Fonts } from "@/constants/theme";
 import { PlanningProvider } from "@/app/context/planning-context";
 import { HunterProvider } from "@/app/context/hunter-context";
@@ -28,6 +29,9 @@ import { useHunter } from "@/app/context/hunter-context";
 // Inline require() causes silent failures on Android with expo-video
 const RED_GATE_VIDEO = require('@/assets/videos/red-gate-entrance.mov');
 const IGRIS_VIDEO = require('@/assets/videos/igris-arise.mov');
+const GREED_VIDEO = require('@/assets/videos/Greed-arise.mp4');
+const BERU_VIDEO = require('@/assets/videos/Beru-arise.mp4');
+const BELLION_VIDEO = require('@/assets/videos/Bellion-arise.mp4');
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -70,8 +74,8 @@ function RootOverlays() {
     dismissAriseOverlay,
     redGateVideoVisible,
     onRedGateVideoFinish,
-    igrisVideoVisible,
-    onIgrisVideoFinish,
+    shadowVideoVisible,
+    onShadowVideoFinish,
   } = useHunter();
 
   return (
@@ -83,12 +87,23 @@ function RootOverlays() {
         onFinish={onRedGateVideoFinish}
       />
 
-      {/* Layer 2: Igris Video */}
-      <FullScreenVideo
-        visible={igrisVideoVisible}
-        source={IGRIS_VIDEO}
-        onFinish={onIgrisVideoFinish}
-      />
+      {shadowVideoVisible ? (
+        <FullScreenVideo
+          visible
+          source={
+            shadowVideoVisible === "igris"
+              ? IGRIS_VIDEO
+              : shadowVideoVisible === "greed"
+                ? GREED_VIDEO
+                : shadowVideoVisible === "beru"
+                  ? BERU_VIDEO
+                  : shadowVideoVisible === "bellion"
+                    ? BELLION_VIDEO
+                    : IGRIS_VIDEO
+          }
+          onFinish={onShadowVideoFinish}
+        />
+      ) : null}
 
       {/* Layer 3: ARISE Animation */}
       <AriseOverlay
@@ -100,9 +115,13 @@ function RootOverlays() {
   );
 }
 
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     Orbitron: require("../assets/fonts/Orbitron-VariableFont_wght.ttf"),
+    ...MaterialIcons.font,
+    ...MaterialCommunityIcons.font,
   });
   const [canRenderApp, setCanRenderApp] = useState(false);
 
@@ -117,6 +136,7 @@ export default function RootLayout() {
       initManusRuntime();
       applyGlobalTypography();
     } catch {}
+    void preloadSystemSound();
   }, []);
 
   useEffect(() => {

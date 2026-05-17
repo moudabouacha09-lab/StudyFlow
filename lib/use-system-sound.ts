@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect } from "react";
 import { Platform } from "react-native";
 import {
   createAudioPlayer,
@@ -6,38 +6,23 @@ import {
   type AudioPlayer,
 } from "expo-audio";
 
-const SYSTEM_POPUP_SOUND = require("@/assets/sounds/system pop-up.mp3");
+let globalSound: AudioPlayer | null = null;
+let isLoaded = false;
+let loadingPromise: Promise<void> | null = null;
 
-let sharedPopupPlayer: AudioPlayer | null = null;
+const SYSTEM_POPUP_SOUND = require("@/assets/sounds/system-popup.mp3");
 
-function getPopupPlayer() {
-  if (!sharedPopupPlayer) {
-    sharedPopupPlayer = createAudioPlayer(SYSTEM_POPUP_SOUND, {
-      keepAudioSessionActive: false,
-      updateInterval: 250,
-    });
+export const preloadSystemSound = async () => {
+  if (Platform.OS === "web" || isLoaded) {
+    return;
   }
-  return sharedPopupPlayer;
-}
 
-export function useSystemSound() {
-  const playerRef = useRef<AudioPlayer | null>(null);
+  if (loadingPromise) {
+    return loadingPromise;
+  }
 
-  useEffect(() => {
-    // Eagerly initialize the player on mount
+  loadingPromise = (async () => {
     try {
-      playerRef.current = getPopupPlayer();
-    } catch (e) {
-      console.warn("System sound init error:", e);
-    }
-  }, []);
-
-  const playSystemSound = useCallback(async () => {
-    try {
-      if (Platform.OS === "web") {
-        return;
-      }
-
       await setAudioModeAsync({
         playsInSilentMode: true,
         allowsRecording: false,
@@ -46,13 +31,50 @@ export function useSystemSound() {
         shouldRouteThroughEarpiece: false,
       });
 
-      const player = playerRef.current ?? getPopupPlayer();
-      await player.seekTo(0);
-      player.play();
+      if (!globalSound) {
+        globalSound = createAudioPlayer(SYSTEM_POPUP_SOUND, {
+          keepAudioSessionActive: false,
+          updateInterval: 250,
+        });
+        globalSound.volume = 1;
+      }
+
+      isLoaded = true;
     } catch (e) {
-      console.warn("System sound play error:", e);
+      console.warn("[SystemSound] Load error:", e);
+    } finally {
+      loadingPromise = null;
     }
+  })();
+
+  return loadingPromise;
+};
+
+export const playSystemSoundGlobal = async () => {
+  if (Platform.OS === "web") {
+    return;
+  }
+
+  if (!isLoaded || !globalSound) {
+    await preloadSystemSound();
+  }
+
+  try {
+    if (!globalSound) {
+      return;
+    }
+
+    await globalSound.seekTo(0);
+    globalSound.play();
+  } catch (e) {
+    console.warn("[SystemSound] Play error:", e);
+  }
+};
+
+export const useSystemSound = () => {
+  useEffect(() => {
+    void preloadSystemSound();
   }, []);
 
-  return { playSystemSound };
-}
+  return { playSystemSound: playSystemSoundGlobal };
+};
