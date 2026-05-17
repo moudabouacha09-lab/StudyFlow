@@ -84,6 +84,12 @@ const config: ExpoConfig = {
     output: "static",
     favicon: "./assets/images/favicon.png",
   },
+  assetBundlePatterns: [
+    "assets/videos/*",
+    "assets/sounds/*",
+    "assets/fonts/*",
+    "assets/images/*",
+  ],
   plugins: [
     "expo-router",
     "expo-font",
