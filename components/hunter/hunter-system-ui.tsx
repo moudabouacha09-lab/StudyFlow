@@ -1050,7 +1050,7 @@ export function ShadowArmyPanel() {
                     onPress={() => {
                       Alert.alert(
                         'إطلاق سراح الظل',
-                        `هل تريد إطلاق سراح ${soldier.name}؟ ستحصل على ${Math.floor(soldier.requiredCoins * 0.5)} 🪙`,
+                        `هل تريد إطلاق سراح ${soldier.name}؟ ستحصل على ${Math.floor(soldier.requiredCoins * 0.8)} 🪙`,
                         [
                           { text: 'إلغاء', style: 'cancel' },
                           { text: 'إطلاق', style: 'destructive', onPress: () => void sellShadow(soldier.id) }
@@ -1068,7 +1068,7 @@ export function ShadowArmyPanel() {
                     }}
                   >
                     <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
-                      إطلاق ({Math.floor(soldier.requiredCoins * 0.5)} 🪙)
+                      إطلاق ({Math.floor(soldier.requiredCoins * 0.8)} 🪙)
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1190,7 +1190,7 @@ export function LegendaryArsenalPanel() {
                         event.stopPropagation();
                         Alert.alert(
                           'بيع السلاح',
-                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.5)} 🪙`,
+                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.8)} 🪙`,
                           [
                             { text: 'إلغاء', style: 'cancel' },
                             { text: 'بيع', style: 'destructive', onPress: () => void sellWeapon(weapon.id) }
@@ -1208,7 +1208,7 @@ export function LegendaryArsenalPanel() {
                       }}
                     >
                       <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
-                        بيع ({Math.floor(weapon.cost * 0.5)} 🪙)
+                        بيع ({Math.floor(weapon.cost * 0.8)} 🪙)
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -1222,7 +1222,7 @@ export function LegendaryArsenalPanel() {
                         event.stopPropagation();
                         Alert.alert(
                           'بيع السلاح',
-                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.5)} 🪙`,
+                          `هل تريد بيع ${weapon.nameAr}؟ ستحصل على ${Math.floor(weapon.cost * 0.8)} 🪙`,
                           [
                             { text: 'إلغاء', style: 'cancel' },
                             { text: 'بيع', style: 'destructive', onPress: () => void sellWeapon(weapon.id) }
@@ -1240,7 +1240,7 @@ export function LegendaryArsenalPanel() {
                       }}
                     >
                       <Text style={{ color: '#ff3333', fontSize: 10, fontFamily: 'Orbitron', fontWeight: 'bold' }}>
-                        بيع ({Math.floor(weapon.cost * 0.5)} 🪙)
+                        بيع ({Math.floor(weapon.cost * 0.8)} 🪙)
                       </Text>
                     </TouchableOpacity>
                   )}

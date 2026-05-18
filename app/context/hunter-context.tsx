@@ -143,6 +143,7 @@ type HunterContextType = {
   resetTodayDailyMissions: () => Promise<void>;
   resetHunterAchievementsAndTrophies: () => Promise<void>;
   resetFullHunterProfile: () => Promise<void>;
+  resetRankAndXP: () => Promise<void>;
   ariseShadow: (soldierId: ShadowSoldierId) => Promise<void>;
   upgradeSkill: (skillId: SkillId) => Promise<void>;
   purchaseLegendaryWeapon: (weaponId: LegendaryWeaponId) => Promise<void>;
@@ -818,69 +819,48 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     const checkPenaltyOnOpen = async () => {
       try {
         const today = new Date().toDateString();
+        const yesterday = new Date(Date.now() - 86400000).toDateString();
         const current = profileRef.current;
 
         // Already handled today → skip
         if (current.lastPenaltyShownDate === today) return;
 
-        // Mark as handled immediately to prevent re-firing
+        // Mark handled immediately
         const markedProfile = { ...current, lastPenaltyShownDate: today };
         profileRef.current = markedProfile;
         setProfile(markedProfile);
 
-        // If missions reset today → yesterday's data is gone → check lastPenaltyDate
-        const missionsResetToday =
-          new Date(current.missionsLastReset || 0).toDateString() === today;
-
-        if (missionsResetToday) {
-          // Missions just reset = yesterday incomplete
-          const yesterday = new Date(Date.now() - 86400000).toDateString();
-          const alreadyPenalized =
-            new Date(current.penaltyHistory[current.penaltyHistory.length - 1]?.date || 0).toDateString() === yesterday;
-          if (alreadyPenalized) return;
-
-          const penalizedProfile = deductHunterXP(markedProfile, 200);
-          const record: HunterPenaltyRecord = {
-            id: `penalty-missed-${toHunterDateKey(new Date())}`,
-            date: toHunterDateKey(new Date()),
-            xpDeducted: 200,
-            reason: "daily",
-            rankBefore: current.rank,
-            rankAfter: getRankState(penalizedProfile.totalXP).rank,
-            skippedByArmor: false,
-          };
-          const finalProfile = {
-            ...penalizedProfile,
-            penaltyHistory: [...penalizedProfile.penaltyHistory, record],
-            stats: { ...penalizedProfile.stats, totalPenalties: penalizedProfile.stats.totalPenalties + 1 },
-          };
-          profileRef.current = finalProfile;
-          setProfile(finalProfile);
-          await playSystemSoundGlobal();
-          setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
-          return;
-        }
-
-        // Missions not reset yet = still on today's data
-        // Check if ALL missions are done
-        const allDone = current.dailyMissions.length > 0 &&
-          current.dailyMissions.every(m => m.xpAwarded === true);
-
-        if (allDone) return; // ✅ All done → NO penalty
-
-        // Not all done → penalty
-        const yesterday = new Date(Date.now() - 86400000).toDateString();
+        // Already penalized yesterday → skip
         const alreadyPenalized =
-          new Date(current.penaltyHistory[current.penaltyHistory.length - 1]?.date || 0).toDateString() === yesterday;
+          new Date(markedProfile.penaltyHistory[markedProfile.penaltyHistory.length - 1]?.date || 0).toDateString() === yesterday;
         if (alreadyPenalized) return;
 
-        const penalizedProfile = deductHunterXP(markedProfile, 200);
+        // Check if ALL missions completed yesterday
+        const yesterdayMissions = markedProfile.dailyMissions.filter(m =>
+          new Date(m.completedAt || 0).toDateString() === yesterday
+        );
+
+        // If missions were reset today = yesterday incomplete
+        const missionsResetToday =
+          new Date(markedProfile.missionsLastReset || 0).toDateString() === today;
+
+        if (!missionsResetToday) {
+          // Still on yesterday data — check completion
+          const allDone =
+            markedProfile.dailyMissions.length >= 5 &&
+            markedProfile.dailyMissions.every(m => m.xpAwarded === true);
+          if (allDone) return; // ✅ completed → NO penalty
+        }
+
+        // Apply penalty
+        const penalizedProfileXP = deductHunterXP(markedProfile, 1300);
+        const penalizedProfile = deductHunterCoins(penalizedProfileXP, 100);
         const record: HunterPenaltyRecord = {
           id: `penalty-missed-${toHunterDateKey(new Date())}`,
           date: toHunterDateKey(new Date()),
-          xpDeducted: 200,
+          xpDeducted: 1300,
           reason: "daily",
-          rankBefore: current.rank,
+          rankBefore: markedProfile.rank,
           rankAfter: getRankState(penalizedProfile.totalXP).rank,
           skippedByArmor: false,
         };
@@ -891,6 +871,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         };
         profileRef.current = finalProfile;
         setProfile(finalProfile);
+        
         await playSystemSoundGlobal();
         setPenaltyBurst({ id: `penalty-missed-${Date.now()}`, record });
       } catch {
@@ -1516,6 +1497,19 @@ export function HunterProvider({ children }: { children: ReactNode }) {
     setRankBurst({ id: createEventId("rank-reset"), rank: "E", direction: "down" });
   }, [emitProfileEvents]);
 
+  const resetRankAndXP = useCallback(async () => {
+    await replaceProfileWithoutFinalize(
+      (currentProfile) => ({
+        ...currentProfile,
+        rank: 'E',
+        totalXP: 0,
+        currentLevelXP: 0,
+        dailyXPEarned: 0,
+      }),
+      "SYSTEM RESET"
+    );
+  }, [replaceProfileWithoutFinalize]);
+
   const ariseShadow = useCallback(
     async (soldierId: ShadowSoldierId) => {
       const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
@@ -1605,7 +1599,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         const weapon = LEGENDARY_WEAPONS.find((w) => w.id === weaponId);
         if (!weapon) return { profile: currentProfile, awardedXP: 0 };
 
-        const refund = Math.floor(weapon.cost * 0.5);
+        const refund = Math.floor(weapon.cost * 0.8);
         const nextWeapons = ownedWeapons.filter((w) => w !== weaponId);
         
         return {
@@ -1633,7 +1627,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
         const def = SHADOW_ARMY_DEFINITIONS.find((d) => d.id === soldierId);
         if (!def) return { profile: currentProfile, awardedXP: 0 };
 
-        const refund = Math.floor(def.requiredCoins * 0.5);
+        const refund = Math.floor(def.requiredCoins * 0.8);
         
         return {
           profile: addHunterCoins({
@@ -1743,6 +1737,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       resetTodayDailyMissions,
       resetHunterAchievementsAndTrophies,
       resetFullHunterProfile,
+      resetRankAndXP,
       ariseShadow,
       upgradeSkill,
       purchaseLegendaryWeapon,
@@ -1771,6 +1766,7 @@ export function HunterProvider({ children }: { children: ReactNode }) {
       recordEarlyStudyLog,
       redGateVideoVisible,
       resetFullHunterProfile,
+      resetRankAndXP,
       resetHunterAchievementsAndTrophies,
       resetTodayDailyMissions,
       startBossBattle,

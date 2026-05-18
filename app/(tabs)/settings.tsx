@@ -9,6 +9,7 @@ import { useStudyData } from "@/app/context/study-data-context";
 import { AppScreen } from "@/components/app-screen";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { premiumColors, spacing, typography } from "@/constants/premium-ui";
+import { TouchableOpacity } from "react-native";
 
 const HUNTER_RESET_TEXT = {
   sectionTitle: "\u2699\ufe0f Hunter System Controls",
@@ -42,6 +43,7 @@ export default function SettingsScreen() {
     resetTodayDailyMissions,
     resetHunterAchievementsAndTrophies,
     resetFullHunterProfile,
+    resetRankAndXP,
   } = useHunter();
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [resettingSubjectId, setResettingSubjectId] = useState<string | null>(null);
@@ -255,6 +257,47 @@ export default function SettingsScreen() {
               icon={<MaterialCommunityIcons name="alert-octagon-outline" size={20} color="#FFFFFF" />}
               onPress={handleFullHunterReset}
             />
+            <TouchableOpacity
+              onPress={() => {
+                Alert.alert(
+                  '⚠️ إعادة ضبط الرتبة والـ XP',
+                  'سيتم إعادة رتبتك إلى E وXP إلى 0. كل شيء آخر (coins، ظلال، أسلحة، إنجازات) يبقى كما هو.',
+                  [
+                    { text: 'إلغاء', style: 'cancel' },
+                    {
+                      text: 'إعادة الضبط',
+                      style: 'destructive',
+                      onPress: () => {
+                        Alert.alert(
+                          'تأكيد أخير',
+                          'هل أنت متأكد تماماً؟',
+                          [
+                            { text: 'إلغاء', style: 'cancel' },
+                            {
+                              text: 'نعم، أعد الضبط',
+                              style: 'destructive',
+                              onPress: () => runHunterReset('full', resetRankAndXP, 'تم إعادة ضبط الرتبة والـ XP فقط بنجاح.'),
+                            }
+                          ]
+                        );
+                      }
+                    }
+                  ]
+                );
+              }}
+              style={{
+                backgroundColor: 'rgba(255,100,0,0.2)',
+                borderColor: '#ff6400',
+                borderWidth: 1,
+                borderRadius: 10,
+                padding: 14,
+                marginTop: 8,
+              }}
+            >
+              <Text style={{ color: '#ff6400', fontFamily: 'Orbitron', fontSize: 12, textAlign: 'center' }}>
+                🔄 إعادة ضبط الرتبة والـ XP فقط
+              </Text>
+            </TouchableOpacity>
           </View>
         </AppCard>
 

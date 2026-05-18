@@ -240,12 +240,23 @@ export function canDeleteMission(
   return { allowed: result.valid, error: result.error };
 }
 
+export const RANK_XP_REQUIREMENTS = {
+  E: 0,
+  D: 1000,
+  C: 3500,
+  B: 7000,
+  A: 15000,
+  S: 25000,
+  SS: 40000,
+  SSS: 60000,
+};
+
 export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "E",
     title: "المبتدئ",
-    minimumXP: 0,
-    nextRankXP: 800,
+    minimumXP: RANK_XP_REQUIREMENTS.E,
+    nextRankXP: RANK_XP_REQUIREMENTS.D,
     borderColor: "#4a5568",
     glowColor: "rgba(74, 85, 104, 0.62)",
     badgeTextColor: "#f7fafc",
@@ -253,8 +264,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "D",
     title: "المجتهد",
-    minimumXP: 800,
-    nextRankXP: 2000,
+    minimumXP: RANK_XP_REQUIREMENTS.D,
+    nextRankXP: RANK_XP_REQUIREMENTS.C,
     borderColor: "#38a169",
     glowColor: "rgba(56, 161, 105, 0.62)",
     badgeTextColor: "#f0fff4",
@@ -262,8 +273,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "C",
     title: "الصاعد",
-    minimumXP: 2000,
-    nextRankXP: 4000,
+    minimumXP: RANK_XP_REQUIREMENTS.C,
+    nextRankXP: RANK_XP_REQUIREMENTS.B,
     borderColor: "#3182ce",
     glowColor: "rgba(49, 130, 206, 0.64)",
     badgeTextColor: "#ebf8ff",
@@ -271,8 +282,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "B",
     title: "الصياد",
-    minimumXP: 4000,
-    nextRankXP: 7000,
+    minimumXP: RANK_XP_REQUIREMENTS.B,
+    nextRankXP: RANK_XP_REQUIREMENTS.A,
     borderColor: "#805ad5",
     glowColor: "rgba(128, 90, 213, 0.68)",
     badgeTextColor: "#faf5ff",
@@ -280,8 +291,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "A",
     title: "النخبة",
-    minimumXP: 7000,
-    nextRankXP: 10000,
+    minimumXP: RANK_XP_REQUIREMENTS.A,
+    nextRankXP: RANK_XP_REQUIREMENTS.S,
     borderColor: "#d69e2e",
     glowColor: "rgba(214, 158, 46, 0.7)",
     badgeTextColor: "#fffaf0",
@@ -289,8 +300,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "S",
     title: "ظل النخبة",
-    minimumXP: 10000,
-    nextRankXP: 12500,
+    minimumXP: RANK_XP_REQUIREMENTS.S,
+    nextRankXP: RANK_XP_REQUIREMENTS.SS,
     borderColor: "#ff4500",
     glowColor: "rgba(255, 69, 0, 0.72)",
     badgeTextColor: "#fff5f5",
@@ -298,8 +309,8 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "SS",
     title: "ملك الباك",
-    minimumXP: 12500,
-    nextRankXP: 15000,
+    minimumXP: RANK_XP_REQUIREMENTS.SS,
+    nextRankXP: RANK_XP_REQUIREMENTS.SSS,
     borderColor: "#ff6b35",
     glowColor: "rgba(255, 107, 53, 0.75)",
     badgeTextColor: "#fff7ed",
@@ -307,7 +318,7 @@ export const HUNTER_RANKS: RankDefinition[] = [
   {
     rank: "SSS",
     title: "بطل الباكالوريا 👑",
-    minimumXP: 15000,
+    minimumXP: RANK_XP_REQUIREMENTS.SSS,
     nextRankXP: null,
     borderColor: "#ffffff",
     glowColor: "rgba(255, 255, 255, 0.82)",
