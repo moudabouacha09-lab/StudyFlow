@@ -125,10 +125,10 @@ export function SystemSettingsProvider({ children }: { children: ReactNode }) {
     if (!isReady) {
       return;
     }
-    if (settings.soundEnabled && !settings.ultraBatterySaver) {
+    if (settings.soundEnabled && !settings.ultraBatterySaver && settings.sfxVolume > 0) {
       void preloadSystemFeedback();
     }
-  }, [isReady, settings.soundEnabled, settings.ultraBatterySaver]);
+  }, [isReady, settings.soundEnabled, settings.sfxVolume, settings.ultraBatterySaver]);
 
   useEffect(() => {
     let active = true;
@@ -197,7 +197,8 @@ export function SystemSettingsProvider({ children }: { children: ReactNode }) {
 
   const effectiveReduceMotion =
     systemReduceMotion || settings.reduceMotion || settings.ultraBatterySaver;
-  const effectiveSoundEnabled = settings.soundEnabled && !settings.ultraBatterySaver;
+  const effectiveSoundEnabled =
+    settings.soundEnabled && !settings.ultraBatterySaver && settings.sfxVolume > 0;
   const effectiveHapticsEnabled =
     settings.hapticsEnabled && !settings.ultraBatterySaver;
 
@@ -205,6 +206,7 @@ export function SystemSettingsProvider({ children }: { children: ReactNode }) {
     const current = settingsRef.current;
     void playSystemFeedback(cue, {
       soundEnabled: current.soundEnabled,
+      sfxVolume: current.sfxVolume,
       hapticsEnabled: current.hapticsEnabled,
       ultraBatterySaver: current.ultraBatterySaver,
     });

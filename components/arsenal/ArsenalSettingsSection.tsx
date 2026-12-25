@@ -20,6 +20,11 @@ import {
   saveArchitectKeys,
 } from "@/lib/architect-key-storage";
 import { ARCHITECT_CONFIG } from "@/lib/balance";
+import {
+  DEFAULT_SYSTEM_SETTINGS,
+  SFX_VOLUME_PRESETS,
+} from "@/lib/settings-model";
+import { playSystemFeedback } from "@/lib/system-feedback";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { ConsoleSyncPanel } from "./ConsoleSyncPanel";
 
@@ -164,11 +169,112 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
           <View style={styles.divider} />
           <ToggleRow
             label="Sound effects"
-            description="Respects phone silent mode."
-            value={settings.soundEnabled && !settings.ultraBatterySaver}
+            description="Respects phone silent mode. Subtle click on taps; System chime on messages, rewards & level-up."
+            value={settings.soundEnabled && settings.sfxVolume > 0 && !settings.ultraBatterySaver}
             disabled={settings.ultraBatterySaver}
-            onValueChange={(next) => updateSettings({ soundEnabled: next })}
+            onValueChange={(next) =>
+              updateSettings(
+                next
+                  ? {
+                      soundEnabled: true,
+                      sfxVolume:
+                        settings.sfxVolume > 0
+                          ? settings.sfxVolume
+                          : DEFAULT_SYSTEM_SETTINGS.sfxVolume,
+                    }
+                  : { soundEnabled: false },
+              )
+            }
           />
+          <View style={styles.volumeBlock}>
+            <View style={styles.volumeHeader}>
+              <SystemText
+                variant="caption"
+                color={
+                  settings.ultraBatterySaver
+                    ? SYSTEM_COLORS.text2
+                    : SYSTEM_COLORS.text1
+                }
+              >
+                SFX volume
+              </SystemText>
+              <SystemText
+                variant="caption"
+                role="display"
+                weight="bold"
+                color={
+                  settings.ultraBatterySaver || !settings.soundEnabled || settings.sfxVolume === 0
+                    ? SYSTEM_COLORS.text2
+                    : SYSTEM_COLORS.cyan
+                }
+                tabular
+              >
+                {settings.ultraBatterySaver || !settings.soundEnabled
+                  ? "0%"
+                  : `${Math.round(settings.sfxVolume * 100)}%`}
+              </SystemText>
+            </View>
+            <View style={styles.modeRow}>
+              {SFX_VOLUME_PRESETS.map((preset) => {
+                const effectiveVol = settings.soundEnabled ? settings.sfxVolume : 0;
+                const active =
+                  !settings.ultraBatterySaver &&
+                  (preset.value === 0
+                    ? effectiveVol === 0
+                    : Math.abs(effectiveVol - preset.value) < 0.05);
+                return (
+                  <Pressable
+                    key={preset.id}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: active,
+                      disabled: settings.ultraBatterySaver,
+                    }}
+                    accessibilityLabel={`SFX volume ${preset.label}`}
+                    disabled={settings.ultraBatterySaver}
+                    onPress={() => {
+                      if (preset.value === 0) {
+                        updateSettings({ soundEnabled: false, sfxVolume: 0 });
+                        return;
+                      }
+                      updateSettings({
+                        soundEnabled: true,
+                        sfxVolume: preset.value,
+                      });
+                      void playSystemFeedback("tap", {
+                        soundEnabled: true,
+                        sfxVolume: preset.value,
+                        hapticsEnabled: settings.hapticsEnabled,
+                        ultraBatterySaver: settings.ultraBatterySaver,
+                      });
+                    }}
+                    style={[
+                      styles.modeBtn,
+                      active ? styles.modeBtnActive : null,
+                      settings.ultraBatterySaver ? styles.disabledControl : null,
+                    ]}
+                  >
+                    <SystemText
+                      variant="caption"
+                      role="display"
+                      weight="bold"
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
+                      color={
+                        settings.ultraBatterySaver
+                          ? SYSTEM_COLORS.text3
+                          : active
+                            ? SYSTEM_COLORS.cyan
+                            : SYSTEM_COLORS.text2
+                      }
+                    >
+                      {preset.label}
+                    </SystemText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
           <View style={styles.divider} />
           <ToggleRow
             label="Haptics"
@@ -339,7 +445,7 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
               accessibilityRole="tab"
               accessibilityState={{ selected: settings.architectMode === "confirm" }}
               onPress={() => {
-                triggerFeedback("tap");
+                triggerFeedback("tab_change");
                 updateSettings({ architectMode: "confirm" });
               }}
               style={[
@@ -364,7 +470,7 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
               accessibilityRole="tab"
               accessibilityState={{ selected: settings.architectMode === "autonomy" }}
               onPress={() => {
-                triggerFeedback("tap");
+                triggerFeedback("tab_change");
                 updateSettings({ architectMode: "autonomy" });
               }}
               style={[
@@ -500,7 +606,6 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
             variant="secondary"
             fullWidth
             onPress={() => {
-              triggerFeedback("tap");
               router.push("/(tabs)/space?section=curriculum" as Href);
             }}
           />
@@ -517,7 +622,6 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
         variant="secondary"
         fullWidth
         onPress={() => {
-          triggerFeedback("window_open");
           router.push("/dev/gallery" as Href);
         }}
       />
@@ -569,6 +673,18 @@ const styles = StyleSheet.create({
     height: MIN_TOUCH_TARGET,
     alignItems: "center",
     justifyContent: "center",
+  },
+  volumeBlock: {
+    gap: 6,
+    paddingBottom: SYSTEM_SPACING.xs,
+  },
+  volumeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  disabledControl: {
+    opacity: 0.5,
   },
   modeRow: {
     flexDirection: "row",

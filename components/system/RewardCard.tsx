@@ -64,7 +64,7 @@ export function RewardCard({
       showSystemTag
       systemTagLabel="[SYSTEM]"
       animateOnMount={animateOnMount}
-      playOpenSound={animateOnMount}
+      playOpenSound={animateOnMount && !levelProgress?.leveledUp}
       style={style}
     >
       <View style={styles.container}>

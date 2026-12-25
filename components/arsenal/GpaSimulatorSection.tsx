@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useRouter, type Href } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { useSystemHunter } from "@/app/context/system-hunter-context";
@@ -22,6 +22,9 @@ import {
   computeNeededOnExam,
   computeSemesterAverage,
   MAX_GRADE,
+  parsePositiveCurriculumNumber,
+  updateModuleCoefficient,
+  updateModuleCredits,
   type EvaluationKey,
 } from "@/lib/university-s1-curriculum";
 
@@ -46,8 +49,15 @@ export function GpaSimulatorSection() {
 
   const [mode, setMode] = useState<"real" | "what_if">("what_if");
   const [whatIfGrades, setWhatIfGrades] = useState<GradeMap>({});
+  const [gradeDrafts, setGradeDrafts] = useState<Record<string, string>>({});
+  const [coefDrafts, setCoefDrafts] = useState<Record<string, string>>({});
+  const [creditDrafts, setCreditDrafts] = useState<Record<string, string>>({});
   const [targetText, setTargetText] = useState(String(semester.passMark));
   const [passMarkText, setPassMarkText] = useState(String(semester.passMark));
+
+  useEffect(() => {
+    setPassMarkText(String(semester.passMark));
+  }, [semester.passMark]);
 
   const activeWhatIf = mode === "what_if" ? whatIfGrades : undefined;
   const semResult = useMemo(
@@ -58,6 +68,8 @@ export function GpaSimulatorSection() {
   const parsedTarget = parseOptionalGrade(targetText) ?? semester.passMark;
 
   const setGrade = (moduleId: string, key: EvaluationKey, raw: string) => {
+    const draftKey = `${mode}:${moduleId}:${key}`;
+    setGradeDrafts((prev) => ({ ...prev, [draftKey]: raw }));
     const parsed = parseOptionalGrade(raw);
     if (mode === "what_if") {
       setWhatIfGrades((prev) => ({
@@ -67,6 +79,10 @@ export function GpaSimulatorSection() {
           [key]: parsed,
         },
       }));
+      return;
+    }
+
+    if (raw.trim() !== "" && parsed === null) {
       return;
     }
 
@@ -86,6 +102,66 @@ export function GpaSimulatorSection() {
         };
       }),
     }));
+  };
+
+  const clearGradeDraft = (moduleId: string, key: EvaluationKey) => {
+    const draftKey = `${mode}:${moduleId}:${key}`;
+    setGradeDrafts((prev) => {
+      if (!(draftKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[draftKey];
+      return next;
+    });
+  };
+
+  const handleCoefChange = (moduleId: string, raw: string) => {
+    setCoefDrafts((prev) => ({ ...prev, [moduleId]: raw }));
+    if (raw.trim() === "") {
+      void updateSemester((prev) => updateModuleCoefficient(prev, moduleId, null));
+      return;
+    }
+    const parsed = parsePositiveCurriculumNumber(raw);
+    if (parsed !== null) {
+      void updateSemester((prev) => updateModuleCoefficient(prev, moduleId, parsed));
+    }
+  };
+
+  const handleCoefBlur = (moduleId: string) => {
+    setCoefDrafts((prev) => {
+      if (!(moduleId in prev)) return prev;
+      const next = { ...prev };
+      delete next[moduleId];
+      return next;
+    });
+  };
+
+  const handleCreditsChange = (moduleId: string, raw: string) => {
+    setCreditDrafts((prev) => ({ ...prev, [moduleId]: raw }));
+    if (raw.trim() === "") {
+      void updateSemester((prev) => updateModuleCredits(prev, moduleId, null));
+      return;
+    }
+    const parsed = parsePositiveCurriculumNumber(raw);
+    if (parsed !== null) {
+      void updateSemester((prev) => updateModuleCredits(prev, moduleId, parsed));
+    }
+  };
+
+  const handleCreditsBlur = (moduleId: string) => {
+    setCreditDrafts((prev) => {
+      if (!(moduleId in prev)) return prev;
+      const next = { ...prev };
+      delete next[moduleId];
+      return next;
+    });
+  };
+
+  const handlePassMarkChange = (raw: string) => {
+    setPassMarkText(raw);
+    const parsed = parseOptionalGrade(raw);
+    if (parsed !== null) {
+      void updateSemester((prev) => ({ ...prev, passMark: parsed }));
+    }
   };
 
   const applyPassMark = () => {
@@ -108,7 +184,7 @@ export function GpaSimulatorSection() {
             color={SYSTEM_COLORS.gold}
           />
           <SystemText variant="caption" color={SYSTEM_COLORS.text1} style={styles.flexText}>
-            Unverified S1 seed: official coefficients, credits, and weights are intentionally blank (null). Enter your official course sheet in SPACE → S1 Curriculum.
+            Unverified S1 seed: edit coefficients &amp; credits directly below, or open SPACE → S1 Curriculum for weights and chapters.
           </SystemText>
         </View>
       ) : null}
@@ -118,7 +194,8 @@ export function GpaSimulatorSection() {
           accessibilityRole="tab"
           accessibilityState={{ selected: mode === "real" }}
           onPress={() => {
-            triggerFeedback("tap");
+            triggerFeedback("tab_change");
+            setGradeDrafts({});
             setMode("real");
           }}
           style={[styles.modeBtn, mode === "real" ? styles.modeBtnActive : null]}
@@ -136,7 +213,8 @@ export function GpaSimulatorSection() {
           accessibilityRole="tab"
           accessibilityState={{ selected: mode === "what_if" }}
           onPress={() => {
-            triggerFeedback("tap");
+            triggerFeedback("tab_change");
+            setGradeDrafts({});
             setMode("what_if");
           }}
           style={[styles.modeBtn, mode === "what_if" ? styles.modeBtnActive : null]}
@@ -207,9 +285,10 @@ export function GpaSimulatorSection() {
               </SystemText>
               <TextInput
                 value={passMarkText}
-                onChangeText={setPassMarkText}
+                onChangeText={handlePassMarkChange}
                 onBlur={applyPassMark}
                 keyboardType="decimal-pad"
+                returnKeyType="done"
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={styles.smallInput}
               />
@@ -222,6 +301,7 @@ export function GpaSimulatorSection() {
                 value={targetText}
                 onChangeText={setTargetText}
                 keyboardType="decimal-pad"
+                returnKeyType="done"
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={styles.smallInput}
               />
@@ -232,7 +312,7 @@ export function GpaSimulatorSection() {
                 variant="secondary"
                 onPress={() => {
                   setWhatIfGrades({});
-                  triggerFeedback("tap");
+                  setGradeDrafts({});
                 }}
               />
             ) : null}
@@ -273,6 +353,18 @@ export function GpaSimulatorSection() {
               mode === "what_if"
                 ? { ...(mod.grades ?? {}), ...(whatIfGrades[mod.id] ?? {}) }
                 : (mod.grades ?? {});
+            const coefValue =
+              mod.id in coefDrafts
+                ? coefDrafts[mod.id]
+                : mod.coefficient !== null
+                  ? String(mod.coefficient)
+                  : "";
+            const creditValue =
+              mod.id in creditDrafts
+                ? creditDrafts[mod.id]
+                : mod.credits !== null
+                  ? String(mod.credits)
+                  : "";
 
             return (
               <View key={mod.id} style={styles.moduleCard}>
@@ -280,9 +372,6 @@ export function GpaSimulatorSection() {
                   <View style={styles.flexText}>
                     <SystemText variant="body" role="display" weight="bold">
                       {mod.name}
-                    </SystemText>
-                    <SystemText variant="caption" color={SYSTEM_COLORS.text2} tabular>
-                      {`Coef: ${mod.coefficient ?? "null"} · Credits: ${mod.credits ?? "null"}`}
                     </SystemText>
                   </View>
                   <SystemText
@@ -303,14 +392,84 @@ export function GpaSimulatorSection() {
                   </SystemText>
                 </View>
 
+                <View style={styles.metaEditRow}>
+                  <View style={styles.metaField}>
+                    <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                      Coef
+                    </SystemText>
+                    <TextInput
+                      value={coefValue}
+                      onChangeText={(txt) => handleCoefChange(mod.id, txt)}
+                      onBlur={() => handleCoefBlur(mod.id)}
+                      onSubmitEditing={() => handleCoefBlur(mod.id)}
+                      placeholder="Set"
+                      placeholderTextColor={SYSTEM_COLORS.text3}
+                      keyboardType="decimal-pad"
+                      returnKeyType="done"
+                      accessibilityLabel={`${mod.name} coefficient`}
+                      maxFontSizeMultiplier={MAX_FONT_SCALE}
+                      style={[
+                        styles.metaInput,
+                        mod.coefficient === null ? styles.metaInputHighlight : null,
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.metaField}>
+                    <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                      Credits
+                    </SystemText>
+                    <TextInput
+                      value={creditValue}
+                      onChangeText={(txt) => handleCreditsChange(mod.id, txt)}
+                      onBlur={() => handleCreditsBlur(mod.id)}
+                      onSubmitEditing={() => handleCreditsBlur(mod.id)}
+                      placeholder="—"
+                      placeholderTextColor={SYSTEM_COLORS.text3}
+                      keyboardType="decimal-pad"
+                      returnKeyType="done"
+                      accessibilityLabel={`${mod.name} credits`}
+                      maxFontSizeMultiplier={MAX_FONT_SCALE}
+                      style={styles.metaInput}
+                    />
+                  </View>
+                </View>
+
                 {mod.evaluation.length === 0 ? (
-                  <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
-                    Evaluation weights not configured yet.
-                  </SystemText>
+                  <View style={styles.weightsHintRow}>
+                    <SystemText variant="caption" color={SYSTEM_COLORS.text2} style={styles.flexText}>
+                      Evaluation weights not configured yet.
+                    </SystemText>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set weights for ${mod.name}`}
+                      onPress={() =>
+                        router.push(
+                          `/(tabs)/space?section=curriculum&moduleId=${encodeURIComponent(mod.id)}` as Href,
+                        )
+                      }
+                      style={styles.weightsLinkBtn}
+                    >
+                      <SystemText
+                        variant="caption"
+                        role="display"
+                        weight="bold"
+                        color={SYSTEM_COLORS.cyan}
+                      >
+                        {"Set weights →"}
+                      </SystemText>
+                    </Pressable>
+                  </View>
                 ) : (
                   <View style={styles.evalInputsRow}>
                     {mod.evaluation.map((comp) => {
                       const val = currentMap[comp.key];
+                      const draftKey = `${mode}:${mod.id}:${comp.key}`;
+                      const inputVal =
+                        draftKey in gradeDrafts
+                          ? gradeDrafts[draftKey]
+                          : typeof val === "number"
+                            ? String(val)
+                            : "";
                       const isWhatIfOverride =
                         mode === "what_if" &&
                         whatIfGrades[mod.id] &&
@@ -325,18 +484,14 @@ export function GpaSimulatorSection() {
                             {`${comp.key.toUpperCase()} (${Math.round(comp.weight * 100)}%)`}
                           </SystemText>
                           <TextInput
-                            defaultValue={
-                              typeof val === "number" ? String(val) : ""
-                            }
-                            key={`${mode}-${mod.id}-${comp.key}-${
-                              mode === "what_if" && Object.keys(whatIfGrades).length === 0
-                                ? "clean"
-                                : "dirty"
-                            }`}
+                            value={inputVal}
                             onChangeText={(txt) => setGrade(mod.id, comp.key, txt)}
+                            onBlur={() => clearGradeDraft(mod.id, comp.key)}
+                            onSubmitEditing={() => clearGradeDraft(mod.id, comp.key)}
                             placeholder="—"
                             placeholderTextColor={SYSTEM_COLORS.text3}
                             keyboardType="decimal-pad"
+                            returnKeyType="done"
                             maxFontSizeMultiplier={MAX_FONT_SCALE}
                             style={styles.gradeInput}
                           />
@@ -452,6 +607,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: SYSTEM_SPACING.sm,
+  },
+  metaEditRow: {
+    flexDirection: "row",
+    gap: SYSTEM_SPACING.sm,
+    alignItems: "flex-end",
+  },
+  metaField: {
+    flex: 1,
+    maxWidth: 120,
+    gap: 4,
+  },
+  metaInput: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    backgroundColor: SYSTEM_COLORS.void,
+    color: SYSTEM_COLORS.text1,
+    paddingHorizontal: SYSTEM_SPACING.sm,
+    fontFamily: SYSTEM_FONTS.displaySemiBold,
+    fontSize: 15,
+  },
+  metaInputHighlight: {
+    borderColor: SYSTEM_COLORS.cyan,
+  },
+  weightsHintRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SYSTEM_SPACING.sm,
+  },
+  weightsLinkBtn: {
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: "center",
+    paddingHorizontal: SYSTEM_SPACING.xs,
   },
   evalInputsRow: {
     flexDirection: "row",

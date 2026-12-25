@@ -6,6 +6,7 @@ import { useSystemSettings } from "@/app/context/system-settings-context";
 import {
   ConfirmSheet,
   ItemSlot,
+  ItemSlotGrid,
   SystemButton,
   SystemText,
   SystemWindow,
@@ -170,7 +171,6 @@ export function ShadowArmySection({
               onPress={() => {
                 void equipShadowSlot(null).then((r) => {
                   if (r.ok) {
-                    triggerFeedback("tap");
                     onNotice(`${equippedShadow.title} unequipped.`);
                   }
                 });
@@ -180,7 +180,7 @@ export function ShadowArmySection({
         </View>
       </SystemWindow>
 
-      <View style={styles.grid}>
+      <ItemSlotGrid>
         {SHADOW_CATALOG.map((shadow) => {
           const arisen = arisenSet.has(shadow.id);
           const equipped = save.inventory.equippedShadowId === shadow.id;
@@ -188,29 +188,29 @@ export function ShadowArmySection({
           const bossShortfall = Math.max(0, shadow.requiredBossKills - bossKills);
 
           return (
-            <View key={shadow.id} style={styles.gridCell}>
-              <ItemSlot
-                slotLabel={shadow.rarity.toUpperCase()}
-                state={equipped ? "equipped" : arisen ? "owned" : "locked"}
-                name={shadow.title}
-                spriteKey={shadow.spriteKey}
-                subtitle={shadow.v1PassiveText}
-                price={!arisen ? shadow.cost : undefined}
-                shortfall={!arisen && shortfall > 0 ? shortfall : undefined}
-                requirementText={
-                  !arisen && bossShortfall > 0
-                    ? `Requires ${shadow.requiredBossKills} boss clears (${bossKills}/${shadow.requiredBossKills})`
-                    : !arisen
-                      ? `Boss req met (${bossKills}/${shadow.requiredBossKills})`
-                      : undefined
-                }
-                isShadow
-                onPress={() => void handleShadowPress(shadow)}
-              />
-            </View>
+            <ItemSlot
+              key={shadow.id}
+              slotLabel={shadow.rarity.toUpperCase()}
+              state={equipped ? "equipped" : arisen ? "owned" : "locked"}
+              name={shadow.title}
+              spriteKey={shadow.spriteKey}
+              subtitle={shadow.v1PassiveText}
+              price={!arisen ? shadow.cost : undefined}
+              shortfall={!arisen && shortfall > 0 ? shortfall : undefined}
+              requirementText={
+                !arisen && bossShortfall > 0
+                  ? `Requires ${shadow.requiredBossKills} boss clears (${bossKills}/${shadow.requiredBossKills})`
+                  : !arisen
+                    ? `Boss req met (${bossKills}/${shadow.requiredBossKills})`
+                    : undefined
+              }
+              isShadow
+              style={styles.slotFill}
+              onPress={() => void handleShadowPress(shadow)}
+            />
           );
         })}
-      </View>
+      </ItemSlotGrid>
 
       <ConfirmSheet
         visible={selectedShadow !== null}
@@ -289,12 +289,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: SYSTEM_SPACING.sm,
   },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: SYSTEM_SPACING.sm,
-  },
-  gridCell: {
-    width: "48.6%",
+  slotFill: {
+    flex: 1,
   },
 });

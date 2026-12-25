@@ -591,6 +591,59 @@ export function computeNeededOnExam(
   };
 }
 
+export function parsePositiveCurriculumNumber(raw: string): number | null {
+  const trimmed = raw.trim().replace(",", ".");
+  if (!trimmed) {
+    return null;
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    return null;
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function resolvePositiveOrNull(rawOrNumber: string | number | null): number | null {
+  if (rawOrNumber === null) {
+    return null;
+  }
+  if (typeof rawOrNumber === "string") {
+    return parsePositiveCurriculumNumber(rawOrNumber);
+  }
+  if (typeof rawOrNumber !== "number" || !Number.isFinite(rawOrNumber) || rawOrNumber <= 0) {
+    return null;
+  }
+  return Math.round(rawOrNumber * 100) / 100;
+}
+
+export function updateModuleCoefficient(
+  semester: CurriculumSemester,
+  moduleId: string,
+  rawOrNumber: string | number | null,
+): CurriculumSemester {
+  const nextValue = resolvePositiveOrNull(rawOrNumber);
+  return sanitizeCurriculumSemester({
+    ...semester,
+    modules: semester.modules.map((mod) =>
+      mod.id === moduleId ? { ...mod, coefficient: nextValue } : mod,
+    ),
+  });
+}
+
+export function updateModuleCredits(
+  semester: CurriculumSemester,
+  moduleId: string,
+  rawOrNumber: string | number | null,
+): CurriculumSemester {
+  const nextValue = resolvePositiveOrNull(rawOrNumber);
+  return sanitizeCurriculumSemester({
+    ...semester,
+    modules: semester.modules.map((mod) =>
+      mod.id === moduleId ? { ...mod, credits: nextValue } : mod,
+    ),
+  });
+}
+
 export function cloneSeedSemester(): CurriculumSemester {
   return {
     ...NHSAST_S1_SEED_SEMESTER,

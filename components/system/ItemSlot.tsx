@@ -1,12 +1,18 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React from "react";
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import {
   MIN_TOUCH_TARGET,
   SYSTEM_COLORS,
-  SYSTEM_SPACING,
 } from "@/constants/system-tokens";
 import type { SpriteKey } from "@/lib/catalog";
 import { Sprite } from "./Sprite";
@@ -30,6 +36,59 @@ export type ItemSlotProps = {
   testID?: string;
 };
 
+type BadgeStyleMeta = {
+  icon: "check-circle" | "cart-outline" | "check" | "lock" | "plus";
+  borderColor: string;
+  backgroundColor: string;
+  textColor: string;
+};
+
+function resolveBadgeMeta(
+  badgeText: string,
+  state: ItemSlotState,
+  isShadow: boolean,
+): BadgeStyleMeta {
+  const upper = badgeText.toUpperCase();
+  if (upper === "EQUIPPED" || state === "equipped") {
+    return {
+      icon: "check-circle",
+      borderColor: isShadow ? SYSTEM_COLORS.violet : SYSTEM_COLORS.cyan,
+      backgroundColor: isShadow ? SYSTEM_COLORS.violetDim : SYSTEM_COLORS.cyanDim,
+      textColor: isShadow ? SYSTEM_COLORS.text1 : SYSTEM_COLORS.cyan,
+    };
+  }
+  if (upper === "BUY") {
+    return {
+      icon: "cart-outline",
+      borderColor: SYSTEM_COLORS.cyan,
+      backgroundColor: SYSTEM_COLORS.cyanDim,
+      textColor: SYSTEM_COLORS.cyan,
+    };
+  }
+  if (upper === "OWNED" || state === "owned") {
+    return {
+      icon: "check",
+      borderColor: SYSTEM_COLORS.azure,
+      backgroundColor: SYSTEM_COLORS.azureDim,
+      textColor: SYSTEM_COLORS.text1,
+    };
+  }
+  if (upper === "EMPTY" || state === "empty") {
+    return {
+      icon: "plus",
+      borderColor: SYSTEM_COLORS.divider,
+      backgroundColor: SYSTEM_COLORS.void,
+      textColor: SYSTEM_COLORS.text2,
+    };
+  }
+  return {
+    icon: "lock",
+    borderColor: "rgba(82,100,130,0.55)",
+    backgroundColor: SYSTEM_COLORS.void,
+    textColor: SYSTEM_COLORS.text2,
+  };
+}
+
 export function ItemSlot({
   state,
   slotLabel,
@@ -46,6 +105,8 @@ export function ItemSlot({
   testID,
 }: ItemSlotProps) {
   const { triggerFeedback } = useSystemSettings();
+  const { width } = useWindowDimensions();
+  const compact = width < 360;
 
   const borderColor =
     state === "equipped"
@@ -65,15 +126,6 @@ export function ItemSlot({
         : SYSTEM_COLORS.cyanDim
       : SYSTEM_COLORS.abyss;
 
-  const badgeIcon =
-    state === "equipped"
-      ? "check-circle"
-      : state === "locked"
-        ? "lock"
-        : state === "owned"
-          ? "circle-outline"
-          : "plus";
-
   const badgeText =
     badgeTextOverride ??
     (state === "equipped"
@@ -84,12 +136,7 @@ export function ItemSlot({
           ? "OWNED"
           : "EMPTY");
 
-  const badgeColor =
-    state === "equipped"
-      ? SYSTEM_COLORS.cyan
-      : state === "locked"
-        ? SYSTEM_COLORS.text2
-        : SYSTEM_COLORS.text2;
+  const badgeMeta = resolveBadgeMeta(badgeText, state, isShadow);
 
   const content = (
     <View
@@ -99,25 +146,44 @@ export function ItemSlot({
           borderColor,
           backgroundColor,
           borderStyle: state === "empty" ? "dashed" : "solid",
+          paddingHorizontal: compact ? 8 : 10,
         },
-        style,
       ]}
     >
       <View style={styles.topRow}>
-        <SystemText variant="caption" role="display" weight="semibold" color={SYSTEM_COLORS.text2}>
+        <SystemText
+          variant="caption"
+          role="display"
+          weight="semibold"
+          color={SYSTEM_COLORS.text2}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          maxFontSizeMultiplier={1.15}
+          style={styles.slotLabel}
+        >
           {slotLabel ?? "SLOT"}
         </SystemText>
-        <View style={styles.badge}>
+        <View
+          style={[
+            styles.badge,
+            {
+              borderColor: badgeMeta.borderColor,
+              backgroundColor: badgeMeta.backgroundColor,
+            },
+          ]}
+        >
           <MaterialCommunityIcons
-            name={badgeIcon}
-            size={12}
-            color={badgeColor}
+            name={badgeMeta.icon}
+            size={10}
+            color={badgeMeta.textColor}
           />
           <SystemText
             variant="caption"
             role="display"
             weight="bold"
-            color={badgeColor}
+            color={badgeMeta.textColor}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
             style={styles.badgeText}
           >
             {badgeText}
@@ -135,7 +201,7 @@ export function ItemSlot({
         ) : (
           <Sprite
             spriteKey={spriteKey}
-            size={64}
+            size={56}
             silhouette={state === "locked"}
             accessibilityLabel={name ?? spriteKey}
           />
@@ -148,13 +214,22 @@ export function ItemSlot({
         weight="bold"
         color={state === "empty" ? SYSTEM_COLORS.text2 : SYSTEM_COLORS.text1}
         numberOfLines={2}
+        ellipsizeMode="tail"
+        android_hyphenationFrequency="none"
+        textBreakStrategy="simple"
         style={styles.name}
       >
         {state === "empty" ? "None equipped" : (name ?? "Unknown")}
       </SystemText>
 
       {subtitle ? (
-        <SystemText variant="caption" color={SYSTEM_COLORS.text2} numberOfLines={2}>
+        <SystemText
+          variant="caption"
+          color={SYSTEM_COLORS.text2}
+          numberOfLines={2}
+          ellipsizeMode="tail"
+          style={styles.subtitle}
+        >
           {subtitle}
         </SystemText>
       ) : null}
@@ -162,21 +237,46 @@ export function ItemSlot({
       {state === "locked" && (typeof price === "number" || requirementText) ? (
         <View style={styles.priceBlock}>
           {requirementText ? (
-            <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+            <SystemText
+              variant="caption"
+              color={SYSTEM_COLORS.text2}
+              numberOfLines={2}
+              ellipsizeMode="tail"
+              style={styles.requirementText}
+            >
               {requirementText}
             </SystemText>
           ) : null}
           {typeof price === "number" ? (
             <View style={styles.priceRow}>
-              <Sprite spriteKey="coin" size={16} accessibilityLabel="Gold" />
-              <SystemText variant="caption" role="display" weight="bold" color={SYSTEM_COLORS.gold} tabular>
+              <Sprite spriteKey="coin" size={14} accessibilityLabel="Gold" />
+              <SystemText
+                variant="caption"
+                role="display"
+                weight="bold"
+                color={SYSTEM_COLORS.gold}
+                tabular
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                maxFontSizeMultiplier={1.15}
+                style={styles.priceText}
+              >
                 {`${price.toLocaleString()} gold`}
               </SystemText>
             </View>
           ) : null}
           {typeof shortfall === "number" && shortfall > 0 ? (
-            <SystemText variant="caption" color={SYSTEM_COLORS.crimson} tabular>
-              {`You need ${shortfall.toLocaleString()} more gold`}
+            <SystemText
+              variant="caption"
+              color={SYSTEM_COLORS.crimson}
+              tabular
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={styles.shortfallText}
+            >
+              {`Need ${shortfall.toLocaleString()} more`}
             </SystemText>
           ) : null}
         </View>
@@ -185,7 +285,11 @@ export function ItemSlot({
   );
 
   if (!onPress) {
-    return <View testID={testID}>{content}</View>;
+    return (
+      <View testID={testID} style={[styles.wrapper, style]}>
+        {content}
+      </View>
+    );
   }
 
   return (
@@ -197,7 +301,7 @@ export function ItemSlot({
         triggerFeedback("tap");
         onPress();
       }}
-      style={styles.pressable}
+      style={[styles.pressable, style]}
     >
       {content}
     </Pressable>
@@ -205,47 +309,94 @@ export function ItemSlot({
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    flex: 1,
+    width: "100%",
+    minWidth: 0,
+  },
   pressable: {
+    flex: 1,
+    width: "100%",
+    minWidth: 0,
     minHeight: MIN_TOUCH_TARGET,
-    minWidth: MIN_TOUCH_TARGET,
   },
   slot: {
-    minHeight: 152,
+    flex: 1,
+    width: "100%",
+    minHeight: 184,
     borderWidth: 1,
-    padding: SYSTEM_SPACING.sm + 2,
+    paddingVertical: 10,
     gap: 6,
+    overflow: "hidden",
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 4,
+    width: "100%",
+  },
+  slotLabel: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    fontSize: 10,
+    lineHeight: 13,
+    letterSpacing: 0.35,
   },
   badge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderWidth: 1,
+    flexShrink: 0,
+    maxWidth: "64%",
   },
   badgeText: {
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.4,
+    fontSize: 9.5,
+    lineHeight: 12,
+    letterSpacing: 0.3,
   },
   spriteStage: {
-    height: 70,
+    height: 62,
     alignItems: "center",
     justifyContent: "center",
   },
   name: {
+    fontSize: 14,
+    lineHeight: 18,
     textAlign: "left",
+    flexShrink: 1,
+  },
+  subtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
   },
   priceBlock: {
-    marginTop: 2,
+    marginTop: "auto",
+    paddingTop: 4,
     gap: 2,
+  },
+  requirementText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   priceRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    flexWrap: "nowrap",
+  },
+  priceText: {
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
+  },
+  shortfallText: {
+    fontSize: 11,
+    lineHeight: 14,
   },
 });

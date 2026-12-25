@@ -25,6 +25,7 @@ import { SystemConsoleSyncProvider } from "@/app/context/system-console-sync-con
 import { SystemHunterProvider } from "@/app/context/system-hunter-context";
 import { SystemQuestsProvider } from "@/app/context/system-quests-context";
 import { SystemSettingsProvider } from "@/app/context/system-settings-context";
+import { SystemToastProvider } from "@/app/context/system-toast-context";
 import { SystemVaultProvider } from "@/app/context/system-vault-context";
 import { SystemVfxProvider } from "@/app/context/system-vfx-context";
 import {
@@ -154,38 +155,40 @@ export default function RootLayout() {
   const content = (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: SYSTEM_COLORS.void }}>
       <SystemSettingsProvider>
-        <SystemVfxProvider>
-          <SystemHunterProvider>
-            <SystemQuestsProvider>
-              <SystemVaultProvider>
-                <SystemArchitectProvider>
-                  <SystemConsoleSyncProvider>
-                    <GateModalProvider>
-                      <StudyDataProvider>
-                        <PlanningProvider>
-                          <Stack
-                            screenOptions={{
-                              headerShown: false,
-                              contentStyle: { backgroundColor: SYSTEM_COLORS.void },
-                            }}
-                          >
-                            <Stack.Screen name="(tabs)" />
-                            <Stack.Screen name="dev/gallery" />
-                            <Stack.Screen name="setup" />
-                            <Stack.Screen name="oauth/callback" />
-                            <Stack.Screen name="resource-viewer" />
-                            <Stack.Screen name="subject/[subjectId]" />
-                          </Stack>
-                          <StatusBar style="light" backgroundColor={SYSTEM_COLORS.void} />
-                        </PlanningProvider>
-                      </StudyDataProvider>
-                    </GateModalProvider>
-                  </SystemConsoleSyncProvider>
-                </SystemArchitectProvider>
-              </SystemVaultProvider>
-            </SystemQuestsProvider>
-          </SystemHunterProvider>
-        </SystemVfxProvider>
+        <SystemToastProvider>
+          <SystemVfxProvider>
+            <SystemHunterProvider>
+              <SystemQuestsProvider>
+                <SystemVaultProvider>
+                  <SystemArchitectProvider>
+                    <SystemConsoleSyncProvider>
+                      <GateModalProvider>
+                        <StudyDataProvider>
+                          <PlanningProvider>
+                            <Stack
+                              screenOptions={{
+                                headerShown: false,
+                                contentStyle: { backgroundColor: SYSTEM_COLORS.void },
+                              }}
+                            >
+                              <Stack.Screen name="(tabs)" />
+                              <Stack.Screen name="dev/gallery" />
+                              <Stack.Screen name="setup" />
+                              <Stack.Screen name="oauth/callback" />
+                              <Stack.Screen name="resource-viewer" />
+                              <Stack.Screen name="subject/[subjectId]" />
+                            </Stack>
+                            <StatusBar style="light" backgroundColor={SYSTEM_COLORS.void} />
+                          </PlanningProvider>
+                        </StudyDataProvider>
+                      </GateModalProvider>
+                    </SystemConsoleSyncProvider>
+                  </SystemArchitectProvider>
+                </SystemVaultProvider>
+              </SystemQuestsProvider>
+            </SystemHunterProvider>
+          </SystemVfxProvider>
+        </SystemToastProvider>
       </SystemSettingsProvider>
     </GestureHandlerRootView>
   );

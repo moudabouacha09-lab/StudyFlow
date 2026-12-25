@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useRouter, type Href } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { useSystemHunter } from "@/app/context/system-hunter-context";
@@ -25,21 +25,16 @@ import {
   createEmptySpecialtySemester,
   EVALUATION_KEYS,
   MAX_GRADE,
+  parsePositiveCurriculumNumber,
   slugifyModuleId,
   UNIT_TYPES,
+  updateModuleCoefficient,
+  updateModuleCredits,
   validateEvaluationWeights,
   type CurriculumModule,
   type EvaluationKey,
   type UnitType,
 } from "@/lib/university-s1-curriculum";
-
-function parsePositiveOrNull(raw: string): number | null {
-  const trimmed = raw.trim().replace(",", ".");
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return Math.round(n * 100) / 100;
-}
 
 function parseGradeOrUndefined(raw: string): number | undefined {
   const trimmed = raw.trim().replace(",", ".");
@@ -51,18 +46,45 @@ function parseGradeOrUndefined(raw: string): number | undefined {
 
 type S1CurriculumSectionProps = {
   onNotice: (message: string) => void;
+  initialModuleId?: string;
 };
 
-export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
+export function S1CurriculumSection({
+  onNotice,
+  initialModuleId,
+}: S1CurriculumSectionProps) {
   const router = useRouter();
   const { semester, updateSemester } = useSystemHunter();
   const { triggerFeedback } = useSystemSettings();
 
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(initialModuleId ?? null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [newModuleName, setNewModuleName] = useState("");
   const [newChapterText, setNewChapterText] = useState<Record<string, string>>({});
   const [confirmMode, setConfirmMode] = useState<"verify" | "clear" | "reset" | null>(null);
   const [pendingDeleteModule, setPendingDeleteModule] = useState<CurriculumModule | null>(null);
+
+  useEffect(() => {
+    if (
+      initialModuleId &&
+      semester.modules.some((m) => m.id === initialModuleId)
+    ) {
+      setExpandedId(initialModuleId);
+    }
+  }, [initialModuleId, semester.modules]);
+
+  const setDraft = (key: string, value: string) => {
+    setDrafts((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const clearDraft = (key: string) => {
+    setDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   const addModule = () => {
     const name = newModuleName.trim();
@@ -101,12 +123,20 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
   };
 
   const toggleEvaluationWeight = (mod: CurriculumModule, key: EvaluationKey, rawWeight: string) => {
-    const parsed = parsePositiveOrNull(rawWeight);
+    const trimmed = rawWeight.trim();
+    if (!trimmed) {
+      patchModule(mod.id, (cur) => ({
+        ...cur,
+        evaluation: cur.evaluation.filter((c) => c.key !== key),
+      }));
+      return;
+    }
+    const parsed = parsePositiveCurriculumNumber(rawWeight);
+    if (parsed === null) {
+      return;
+    }
     patchModule(mod.id, (cur) => {
       const rest = cur.evaluation.filter((c) => c.key !== key);
-      if (parsed === null) {
-        return { ...cur, evaluation: rest };
-      }
       return { ...cur, evaluation: [...rest, { key, weight: parsed }] };
     });
   };
@@ -185,15 +215,18 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                 Pass mark (/20)
               </SystemText>
               <TextInput
-                defaultValue={String(semester.passMark)}
-                key={`pm-${semester.passMark}`}
-                onEndEditing={(e) => {
-                  const val = parseGradeOrUndefined(e.nativeEvent.text);
+                value={drafts["passMark"] ?? String(semester.passMark)}
+                onChangeText={(txt) => {
+                  setDraft("passMark", txt);
+                  const val = parseGradeOrUndefined(txt);
                   if (val !== undefined) {
                     void updateSemester((prev) => ({ ...prev, passMark: val }));
                   }
                 }}
+                onBlur={() => clearDraft("passMark")}
+                onSubmitEditing={() => clearDraft("passMark")}
                 keyboardType="decimal-pad"
+                returnKeyType="done"
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={styles.smallInput}
               />
@@ -203,20 +236,27 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                 Eliminatory (optional)
               </SystemText>
               <TextInput
-                defaultValue={
-                  semester.eliminatoryMark !== null ? String(semester.eliminatoryMark) : ""
+                value={
+                  drafts["eliminatoryMark"] ??
+                  (semester.eliminatoryMark !== null ? String(semester.eliminatoryMark) : "")
                 }
-                key={`em-${semester.eliminatoryMark ?? "none"}`}
                 placeholder="null"
                 placeholderTextColor={SYSTEM_COLORS.text3}
-                onEndEditing={(e) => {
-                  const val = parseGradeOrUndefined(e.nativeEvent.text);
-                  void updateSemester((prev) => ({
-                    ...prev,
-                    eliminatoryMark: val ?? null,
-                  }));
+                onChangeText={(txt) => {
+                  setDraft("eliminatoryMark", txt);
+                  if (txt.trim() === "") {
+                    void updateSemester((prev) => ({ ...prev, eliminatoryMark: null }));
+                    return;
+                  }
+                  const val = parseGradeOrUndefined(txt);
+                  if (val !== undefined) {
+                    void updateSemester((prev) => ({ ...prev, eliminatoryMark: val }));
+                  }
                 }}
+                onBlur={() => clearDraft("eliminatoryMark")}
+                onSubmitEditing={() => clearDraft("eliminatoryMark")}
                 keyboardType="decimal-pad"
+                returnKeyType="done"
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 style={styles.smallInput}
               />
@@ -341,17 +381,32 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                           Coef
                         </SystemText>
                         <TextInput
-                          defaultValue={mod.coefficient !== null ? String(mod.coefficient) : ""}
-                          key={`coef-${semester.id}-${mod.id}-${mod.coefficient ?? "null"}`}
+                          value={
+                            drafts[`coef:${mod.id}`] ??
+                            (mod.coefficient !== null ? String(mod.coefficient) : "")
+                          }
                           placeholder="null"
                           placeholderTextColor={SYSTEM_COLORS.text3}
                           keyboardType="decimal-pad"
-                          onEndEditing={(e) =>
-                            patchModule(mod.id, (cur) => ({
-                              ...cur,
-                              coefficient: parsePositiveOrNull(e.nativeEvent.text),
-                            }))
-                          }
+                          returnKeyType="done"
+                          accessibilityLabel={`${mod.name} coefficient`}
+                          onChangeText={(txt) => {
+                            setDraft(`coef:${mod.id}`, txt);
+                            if (txt.trim() === "") {
+                              void updateSemester((prev) =>
+                                updateModuleCoefficient(prev, mod.id, null),
+                              );
+                              return;
+                            }
+                            const parsed = parsePositiveCurriculumNumber(txt);
+                            if (parsed !== null) {
+                              void updateSemester((prev) =>
+                                updateModuleCoefficient(prev, mod.id, parsed),
+                              );
+                            }
+                          }}
+                          onBlur={() => clearDraft(`coef:${mod.id}`)}
+                          onSubmitEditing={() => clearDraft(`coef:${mod.id}`)}
                           maxFontSizeMultiplier={MAX_FONT_SCALE}
                           style={styles.smallInput}
                         />
@@ -361,17 +416,32 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                           Credits
                         </SystemText>
                         <TextInput
-                          defaultValue={mod.credits !== null ? String(mod.credits) : ""}
-                          key={`cred-${semester.id}-${mod.id}-${mod.credits ?? "null"}`}
+                          value={
+                            drafts[`cred:${mod.id}`] ??
+                            (mod.credits !== null ? String(mod.credits) : "")
+                          }
                           placeholder="null"
                           placeholderTextColor={SYSTEM_COLORS.text3}
                           keyboardType="decimal-pad"
-                          onEndEditing={(e) =>
-                            patchModule(mod.id, (cur) => ({
-                              ...cur,
-                              credits: parsePositiveOrNull(e.nativeEvent.text),
-                            }))
-                          }
+                          returnKeyType="done"
+                          accessibilityLabel={`${mod.name} credits`}
+                          onChangeText={(txt) => {
+                            setDraft(`cred:${mod.id}`, txt);
+                            if (txt.trim() === "") {
+                              void updateSemester((prev) =>
+                                updateModuleCredits(prev, mod.id, null),
+                              );
+                              return;
+                            }
+                            const parsed = parsePositiveCurriculumNumber(txt);
+                            if (parsed !== null) {
+                              void updateSemester((prev) =>
+                                updateModuleCredits(prev, mod.id, parsed),
+                              );
+                            }
+                          }}
+                          onBlur={() => clearDraft(`cred:${mod.id}`)}
+                          onSubmitEditing={() => clearDraft(`cred:${mod.id}`)}
                           maxFontSizeMultiplier={MAX_FONT_SCALE}
                           style={styles.smallInput}
                         />
@@ -520,25 +590,38 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                               {key.toUpperCase()}
                             </SystemText>
                             <TextInput
-                              defaultValue={comp ? String(comp.weight) : ""}
-                              key={`wt-${semester.id}-${mod.id}-${key}-${comp?.weight ?? "none"}`}
+                              value={
+                                drafts[`wt:${mod.id}:${key}`] ??
+                                (comp ? String(comp.weight) : "")
+                              }
                               placeholder="wt"
                               placeholderTextColor={SYSTEM_COLORS.text3}
                               keyboardType="decimal-pad"
-                              onEndEditing={(e) =>
-                                toggleEvaluationWeight(mod, key, e.nativeEvent.text)
-                              }
+                              returnKeyType="done"
+                              onChangeText={(txt) => {
+                                setDraft(`wt:${mod.id}:${key}`, txt);
+                                toggleEvaluationWeight(mod, key, txt);
+                              }}
+                              onBlur={() => clearDraft(`wt:${mod.id}:${key}`)}
+                              onSubmitEditing={() => clearDraft(`wt:${mod.id}:${key}`)}
                               maxFontSizeMultiplier={MAX_FONT_SCALE}
                               style={styles.miniInput}
                             />
                             <TextInput
-                              defaultValue={typeof grade === "number" ? String(grade) : ""}
-                              key={`gr-${semester.id}-${mod.id}-${key}-${grade ?? "none"}`}
+                              value={
+                                drafts[`gr:${mod.id}:${key}`] ??
+                                (typeof grade === "number" ? String(grade) : "")
+                              }
                               placeholder="/20"
                               placeholderTextColor={SYSTEM_COLORS.text3}
                               keyboardType="decimal-pad"
-                              onEndEditing={(e) => {
-                                const parsed = parseGradeOrUndefined(e.nativeEvent.text);
+                              returnKeyType="done"
+                              onChangeText={(txt) => {
+                                setDraft(`gr:${mod.id}:${key}`, txt);
+                                if (txt.trim() !== "" && parseGradeOrUndefined(txt) === undefined) {
+                                  return;
+                                }
+                                const parsed = parseGradeOrUndefined(txt);
                                 patchModule(mod.id, (cur) => {
                                   const nextGrades = { ...(cur.grades ?? {}) };
                                   if (parsed === undefined) {
@@ -555,6 +638,8 @@ export function S1CurriculumSection({ onNotice }: S1CurriculumSectionProps) {
                                   };
                                 });
                               }}
+                              onBlur={() => clearDraft(`gr:${mod.id}:${key}`)}
+                              onSubmitEditing={() => clearDraft(`gr:${mod.id}:${key}`)}
                               maxFontSizeMultiplier={MAX_FONT_SCALE}
                               style={styles.miniInput}
                             />

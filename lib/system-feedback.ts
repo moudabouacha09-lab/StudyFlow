@@ -1,7 +1,7 @@
 /**
  * Unified preloaded expo-audio + expo-haptics feedback service for THE SYSTEM v2.
- * Honors silent mode (`playsInSilentMode: false`), soundEnabled, hapticsEnabled,
- * and Ultra Battery Saver. Safe no-op on web and audio init failures.
+ * Honors silent mode (`playsInSilentMode: false`), soundEnabled, sfxVolume,
+ * hapticsEnabled, and Ultra Battery Saver. Safe no-op on web and audio init failures.
  */
 
 import {
@@ -12,27 +12,19 @@ import {
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 
-export type SystemFeedbackCue =
-  | "tap"
-  | "window_open"
-  | "tab_change"
-  | "confirm"
-  | "quest_done"
-  | "gate_clear"
-  | "level_up"
-  | "alarm"
-  | "heartbeat"
-  | "arise";
+import {
+  resolveFeedbackAction,
+  shouldSuppressByCooldown,
+  type FeedbackAssetKey,
+  type FeedbackHapticKind,
+  type FeedbackOptions,
+  type SystemFeedbackCue,
+} from "./system-feedback-config";
 
-export type FeedbackOptions = {
-  soundEnabled: boolean;
-  hapticsEnabled: boolean;
-  ultraBatterySaver: boolean;
-};
+export type { FeedbackOptions, SystemFeedbackCue } from "./system-feedback-config";
 
-type SoundAssetKey = "popup" | "slash" | "levelup" | "heartbeat" | "arise";
-
-const SOUND_SOURCES: Record<SoundAssetKey, number> = {
+const SOUND_SOURCES: Record<FeedbackAssetKey, number> = {
+  click: require("@/assets/sounds/ui-click.wav"),
   popup: require("@/assets/sounds/system-popup.mp3"),
   slash: require("@/assets/sounds/sword-slash.mp3"),
   levelup: require("@/assets/sounds/levelup.mp3"),
@@ -40,28 +32,8 @@ const SOUND_SOURCES: Record<SoundAssetKey, number> = {
   arise: require("@/assets/sounds/arise.mp3"),
 };
 
-const CUE_CONFIG: Record<
-  SystemFeedbackCue,
-  {
-    asset: SoundAssetKey;
-    volume: number;
-    playbackRate: number;
-    haptic: "light" | "medium" | "heavy" | "success" | "warning" | "selection";
-  }
-> = {
-  tap: { asset: "popup", volume: 0.22, playbackRate: 1.35, haptic: "light" },
-  window_open: { asset: "popup", volume: 0.32, playbackRate: 0.95, haptic: "light" },
-  tab_change: { asset: "popup", volume: 0.16, playbackRate: 1.6, haptic: "selection" },
-  confirm: { asset: "popup", volume: 0.45, playbackRate: 1.1, haptic: "medium" },
-  quest_done: { asset: "popup", volume: 0.55, playbackRate: 1.18, haptic: "success" },
-  gate_clear: { asset: "slash", volume: 0.85, playbackRate: 1.0, haptic: "heavy" },
-  level_up: { asset: "levelup", volume: 0.9, playbackRate: 1.0, haptic: "heavy" },
-  alarm: { asset: "heartbeat", volume: 0.68, playbackRate: 1.3, haptic: "warning" },
-  heartbeat: { asset: "heartbeat", volume: 0.78, playbackRate: 1.0, haptic: "heavy" },
-  arise: { asset: "arise", volume: 0.9, playbackRate: 1.0, haptic: "heavy" },
-};
-
-const players = new Map<SoundAssetKey, AudioPlayer>();
+const players = new Map<FeedbackAssetKey, AudioPlayer>();
+const lastPlayedByAsset = new Map<FeedbackAssetKey, number>();
 let audioModeReady = false;
 let preloadPromise: Promise<void> | null = null;
 
@@ -100,7 +72,7 @@ export async function preloadSystemFeedback(): Promise<void> {
       return;
     }
     for (const [key, source] of Object.entries(SOUND_SOURCES) as Array<
-      [SoundAssetKey, number]
+      [FeedbackAssetKey, number]
     >) {
       if (players.has(key)) {
         continue;
@@ -122,9 +94,7 @@ export async function preloadSystemFeedback(): Promise<void> {
   return preloadPromise;
 }
 
-async function triggerHaptic(
-  kind: (typeof CUE_CONFIG)[SystemFeedbackCue]["haptic"],
-): Promise<void> {
+async function triggerHaptic(kind: FeedbackHapticKind): Promise<void> {
   if (Platform.OS === "web") {
     return;
   }
@@ -158,15 +128,24 @@ export async function playSystemFeedback(
   cue: SystemFeedbackCue,
   options: FeedbackOptions,
 ): Promise<void> {
-  const config = CUE_CONFIG[cue];
-  const allowSound = options.soundEnabled && !options.ultraBatterySaver;
-  const allowHaptics = options.hapticsEnabled && !options.ultraBatterySaver;
+  const action = resolveFeedbackAction(cue, options);
 
-  if (allowHaptics) {
-    void triggerHaptic(config.haptic);
+  if (action.shouldTriggerHaptic) {
+    void triggerHaptic(action.haptic);
   }
 
-  if (!allowSound || Platform.OS === "web") {
+  if (!action.shouldPlaySound || !action.asset || Platform.OS === "web") {
+    return;
+  }
+
+  if (
+    shouldSuppressByCooldown(
+      lastPlayedByAsset,
+      action.asset,
+      Date.now(),
+      action.cooldownMs,
+    )
+  ) {
     return;
   }
 
@@ -176,17 +155,17 @@ export async function playSystemFeedback(
   }
 
   try {
-    let player = players.get(config.asset);
+    let player = players.get(action.asset);
     if (!player) {
-      player = createAudioPlayer(SOUND_SOURCES[config.asset], {
+      player = createAudioPlayer(SOUND_SOURCES[action.asset], {
         keepAudioSessionActive: false,
         updateInterval: 250,
       });
-      players.set(config.asset, player);
+      players.set(action.asset, player);
     }
-    player.volume = config.volume;
+    player.volume = action.effectiveVolume;
     try {
-      player.playbackRate = config.playbackRate;
+      player.playbackRate = action.playbackRate;
     } catch {
       // Some Android decoders reject playbackRate changes; fall back to 1.0x.
     }

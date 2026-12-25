@@ -325,7 +325,7 @@ export function GateSetupView({
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => {
-                  triggerFeedback("tap");
+                  triggerFeedback("tab_change");
                   setUseCustomSubject(false);
                   setSelectedModuleId(mod.id);
                   setErrorMsg(null);
@@ -347,7 +347,7 @@ export function GateSetupView({
             accessibilityRole="button"
             accessibilityState={{ selected: useCustomSubject }}
             onPress={() => {
-              triggerFeedback("tap");
+              triggerFeedback("tab_change");
               setUseCustomSubject(true);
               setErrorMsg(null);
             }}
@@ -439,7 +439,7 @@ export function GateSetupView({
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => {
-                  triggerFeedback("tap");
+                  triggerFeedback("tab_change");
                   setSessionType(st.value);
                 }}
                 style={[
@@ -507,7 +507,7 @@ export function GateSetupView({
                 accessibilityRole="button"
                 accessibilityState={{ selected: active, disabled }}
                 onPress={() => {
-                  triggerFeedback("tap");
+                  triggerFeedback("tab_change");
                   setDurationMinutes(presetMin);
                 }}
                 style={[

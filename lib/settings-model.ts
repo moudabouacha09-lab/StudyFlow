@@ -8,8 +8,16 @@ import { ARCHITECT_CONFIG, NOTIFICATION_BALANCE } from "./balance";
 
 export type ArchitectMode = "confirm" | "autonomy";
 
+export const SFX_VOLUME_PRESETS = [
+  { id: "off", label: "OFF", value: 0 },
+  { id: "low", label: "LOW", value: 0.3 },
+  { id: "med", label: "MED", value: 0.7 },
+  { id: "high", label: "HIGH", value: 1.0 },
+] as const;
+
 export type SystemSettings = {
   soundEnabled: boolean;
+  sfxVolume: number;
   hapticsEnabled: boolean;
   ultraBatterySaver: boolean;
   reduceMotion: boolean;
@@ -28,6 +36,7 @@ export type SystemSettings = {
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   soundEnabled: true,
+  sfxVolume: 0.7,
   hapticsEnabled: true,
   ultraBatterySaver: false,
   reduceMotion: false,
@@ -43,6 +52,14 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   architectPrivacyAcknowledged: false,
   lastBackupAt: null,
 };
+
+function clampVolume(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+  const clamped = Math.max(0, Math.min(1, value));
+  return Math.round(clamped * 100) / 100;
+}
 
 function clampHour(value: unknown, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -87,6 +104,7 @@ export function sanitizeSystemSettings(raw: unknown): SystemSettings {
       typeof obj.soundEnabled === "boolean"
         ? obj.soundEnabled
         : DEFAULT_SYSTEM_SETTINGS.soundEnabled,
+    sfxVolume: clampVolume(obj.sfxVolume, DEFAULT_SYSTEM_SETTINGS.sfxVolume),
     hapticsEnabled:
       typeof obj.hapticsEnabled === "boolean"
         ? obj.hapticsEnabled
@@ -150,6 +168,7 @@ export function sanitizeSystemSettings(raw: unknown): SystemSettings {
 export function stripSensitiveFieldsFromSettings(settings: SystemSettings): SystemSettings {
   return sanitizeSystemSettings({
     soundEnabled: settings.soundEnabled,
+    sfxVolume: settings.sfxVolume,
     hapticsEnabled: settings.hapticsEnabled,
     ultraBatterySaver: settings.ultraBatterySaver,
     reduceMotion: settings.reduceMotion,

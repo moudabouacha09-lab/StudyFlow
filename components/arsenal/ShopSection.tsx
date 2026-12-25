@@ -7,6 +7,7 @@ import { useSystemSettings } from "@/app/context/system-settings-context";
 import {
   ConfirmSheet,
   ItemSlot,
+  ItemSlotGrid,
   Sprite,
   StateView,
   SystemButton,
@@ -243,7 +244,7 @@ export function ShopSection({ onNotice }: ShopSectionProps) {
           }
           return;
         }
-        triggerFeedback("confirm");
+        triggerFeedback("quest_done");
         onNotice(`Purchased ${pending.name} for ${res.goldSpent.toLocaleString()} gold.`);
       } else {
         const res = await redeemCustomReward(pending.reward.id, pending.txKey);
@@ -251,7 +252,7 @@ export function ShopSection({ onNotice }: ShopSectionProps) {
           setConfirmError(res.error);
           return;
         }
-        triggerFeedback("confirm");
+        triggerFeedback("quest_done");
         onNotice(
           `Redeemed "${res.reward.name}" for ${res.goldSpent.toLocaleString()} gold.`,
         );
@@ -325,7 +326,7 @@ export function ShopSection({ onNotice }: ShopSectionProps) {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               onPress={() => {
-                triggerFeedback("tap");
+                triggerFeedback("tab_change");
                 setFilter(f.id);
               }}
               style={[styles.filterChip, active ? styles.filterChipActive : null]}
@@ -344,14 +345,14 @@ export function ShopSection({ onNotice }: ShopSectionProps) {
       </View>
 
       {visibleCatalog.length > 0 ? (
-        <View style={styles.grid}>
+        <ItemSlotGrid>
           {visibleCatalog.map((card) => {
             const shortfall = Math.max(0, card.cost - gold);
             return (
               <ItemSlot
                 key={card.id}
                 slotLabel={card.slotLabel}
-                state={card.owned ? "owned" : card.disabledReason ? "locked" : shortfall > 0 ? "locked" : "locked"}
+                state={card.owned ? "owned" : "locked"}
                 badgeTextOverride={
                   card.owned
                     ? "OWNED"
@@ -367,12 +368,12 @@ export function ShopSection({ onNotice }: ShopSectionProps) {
                 price={!card.owned ? card.cost : undefined}
                 shortfall={!card.owned && shortfall > 0 ? shortfall : undefined}
                 requirementText={card.disabledReason}
-                style={styles.half}
+                style={styles.slotFill}
                 onPress={() => openCatalogConfirm(card)}
               />
             );
           })}
-        </View>
+        </ItemSlotGrid>
       ) : null}
 
       {(filter === "all" || filter === "rewards") ? (
@@ -561,13 +562,8 @@ const styles = StyleSheet.create({
     borderColor: SYSTEM_COLORS.cyan,
     backgroundColor: SYSTEM_COLORS.cyanDim,
   },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: SYSTEM_SPACING.sm,
-  },
-  half: {
-    width: "48.6%",
+  slotFill: {
+    flex: 1,
   },
   rewardsCard: {
     borderWidth: 1,

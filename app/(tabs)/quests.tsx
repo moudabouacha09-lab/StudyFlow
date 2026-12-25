@@ -1,4 +1,3 @@
-import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -8,6 +7,7 @@ import { useGateModal } from "@/app/context/gate-modal-context";
 import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemQuests } from "@/app/context/system-quests-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
+import { useSystemToast } from "@/app/context/system-toast-context";
 import { useSystemVfx } from "@/app/context/system-vfx-context";
 import { DailyPreparationCard } from "@/components/quests/DailyPreparationCard";
 import { HabitsSection } from "@/components/quests/HabitsSection";
@@ -82,6 +82,7 @@ export default function QuestsScreen() {
   } = useSystemQuests();
   const { openGateSetup, openActiveGate } = useGateModal();
   const { triggerFeedback } = useSystemSettings();
+  const { showToast } = useSystemToast();
   const { enqueueVfx } = useSystemVfx();
 
   const [subTab, setSubTab] = useState<QuestsSubTab>("today");
@@ -90,7 +91,6 @@ export default function QuestsScreen() {
   const [pulseKey, setPulseKey] = useState(0);
   const [pulseLabel, setPulseLabel] = useState("+50 XP");
   const [rewardModal, setRewardModal] = useState<QuestRewardModalData | null>(null);
-  const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
 
   useEffect(() => {
     if (
@@ -146,7 +146,7 @@ export default function QuestsScreen() {
       triggerFeedback("quest_done");
     }
     triggerPulse(`+${res.xpGranted} XP`);
-    setNoticeBanner(`Habit complete · +${res.xpGranted} XP · +${res.goldGranted}g · ${res.stat} +10`);
+    showToast(`Habit complete · +${res.xpGranted} XP · +${res.goldGranted}g · ${res.stat} +10`, "emerald");
   };
 
   const handleClaimDailySet = async () => {
@@ -243,15 +243,16 @@ export default function QuestsScreen() {
       const res = await resolvePenaltyByIgnoring();
       setIgnoreConfirmOpen(false);
       if (!res.ok) {
-        setNoticeBanner(res.error);
+        showToast(res.error, "crimson");
         return;
       }
       if (res.skipped) {
-        setNoticeBanner("Weekly penalty skip applied. 0 gold charged.");
+        showToast("Weekly penalty skip applied. 0 gold charged.", "violet");
         triggerFeedback("confirm");
       } else {
-        setNoticeBanner(
+        showToast(
           `Penalty ignored. ${res.goldCharged} gold deducted. XP and levels unchanged.`,
+          "gold",
         );
         enqueueVfx({
           id: `penalty_ignore_${Date.now()}`,
@@ -328,28 +329,6 @@ export default function QuestsScreen() {
             onPress={() => (activeGate ? openActiveGate() : openGateSetup())}
           />
         </View>
-
-        {/* Dismissible notice banner */}
-        {noticeBanner ? (
-          <View style={styles.inlineNotice}>
-            <MaterialCommunityIcons
-              name="information-outline"
-              size={18}
-              color={SYSTEM_COLORS.cyan}
-            />
-            <SystemText variant="caption" color={SYSTEM_COLORS.text1} style={styles.flexText}>
-              {noticeBanner}
-            </SystemText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss notice"
-              onPress={() => setNoticeBanner(null)}
-              style={styles.dismissBtn}
-            >
-              <MaterialCommunityIcons name="close" size={18} color={SYSTEM_COLORS.text2} />
-            </Pressable>
-          </View>
-        ) : null}
 
         {penaltySkipNotice ? (
           <SystemWindow tone="violet" showSystemTag title="Penalty Blocked">
@@ -469,7 +448,7 @@ export default function QuestsScreen() {
                 triggerFeedback("quest_done");
               }
               triggerPulse(`+${xpGranted} XP`);
-              setNoticeBanner(`Logged ${minutes}m ${subject} · +${xpGranted} XP (0 gate bonus).`);
+              showToast(`Logged ${minutes}m ${subject} · +${xpGranted} XP (0 gate bonus).`, "emerald");
             }}
           />
         ) : null}
@@ -582,26 +561,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: SYSTEM_SPACING.sm,
   },
-  inlineNotice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SYSTEM_SPACING.sm,
-    borderWidth: 1,
-    borderColor: SYSTEM_COLORS.cyan,
-    backgroundColor: SYSTEM_COLORS.cyanDim,
-    paddingLeft: SYSTEM_SPACING.sm + 4,
-    minHeight: MIN_TOUCH_TARGET,
-  },
   skipNoticeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: SYSTEM_SPACING.sm,
-  },
-  dismissBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
   },
   flexText: {
     flex: 1,

@@ -9,6 +9,7 @@ import {
   Banner,
   ConfirmSheet,
   ItemSlot,
+  ItemSlotGrid,
   RewardCard,
   Sprite,
   StatBar,
@@ -17,6 +18,7 @@ import {
   SystemText,
   SystemWindow,
 } from "@/components/system";
+import { DEFAULT_SYSTEM_SETTINGS } from "@/lib/settings-model";
 import {
   MIN_TOUCH_TARGET,
   SYSTEM_COLORS,
@@ -84,8 +86,20 @@ export default function ComponentGalleryScreen() {
             <View style={styles.flagRow}>
               <SystemText variant="body">Sound Enabled</SystemText>
               <Switch
-                value={settings.soundEnabled}
-                onValueChange={(next) => updateSettings({ soundEnabled: next })}
+                value={settings.soundEnabled && settings.sfxVolume > 0}
+                onValueChange={(next) =>
+                  updateSettings(
+                    next
+                      ? {
+                          soundEnabled: true,
+                          sfxVolume:
+                            settings.sfxVolume > 0
+                              ? settings.sfxVolume
+                              : DEFAULT_SYSTEM_SETTINGS.sfxVolume,
+                        }
+                      : { soundEnabled: false },
+                  )
+                }
                 trackColor={{ false: SYSTEM_COLORS.abyss, true: SYSTEM_COLORS.cyanDim }}
                 thumbColor={settings.soundEnabled ? SYSTEM_COLORS.cyan : SYSTEM_COLORS.text2}
               />
@@ -215,14 +229,14 @@ export default function ComponentGalleryScreen() {
           <SystemText variant="heading" weight="bold">
             ItemSlot States
           </SystemText>
-          <View style={styles.slotGrid}>
+          <ItemSlotGrid>
             <ItemSlot
               slotLabel="WEAPON"
               state="equipped"
               name="Iron Blade"
               spriteKey="iron_blade"
               subtitle="+10% XP"
-              style={styles.slotHalf}
+              style={styles.slotFill}
             />
             <ItemSlot
               slotLabel="SHADOW"
@@ -231,7 +245,7 @@ export default function ComponentGalleryScreen() {
               spriteKey="shadow_kasaka"
               subtitle="+25% STEM"
               isShadow
-              style={styles.slotHalf}
+              style={styles.slotFill}
             />
             <ItemSlot
               slotLabel="WEAPON"
@@ -240,14 +254,14 @@ export default function ComponentGalleryScreen() {
               spriteKey="ruler_sword"
               price={2500}
               shortfall={340}
-              style={styles.slotHalf}
+              style={styles.slotFill}
             />
             <ItemSlot
               slotLabel="ARTIFACT"
               state="empty"
-              style={styles.slotHalf}
+              style={styles.slotFill}
             />
-          </View>
+          </ItemSlotGrid>
         </View>
 
         {/* Banner priority states */}
@@ -572,13 +586,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  slotGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: SYSTEM_SPACING.sm,
-  },
-  slotHalf: {
-    width: "48.6%",
+  slotFill: {
+    flex: 1,
   },
   rowBtns: {
     flexDirection: "row",

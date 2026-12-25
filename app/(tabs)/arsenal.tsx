@@ -1,11 +1,11 @@
-import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
+import { useSystemToast } from "@/app/context/system-toast-context";
 import { useSystemVfx } from "@/app/context/system-vfx-context";
 import { ArmorySection } from "@/components/arsenal/ArmorySection";
 import { ArsenalSettingsSection } from "@/components/arsenal/ArsenalSettingsSection";
@@ -32,12 +32,14 @@ const SUB_TABS: Array<{ id: ArsenalSubTab; label: string }> = [
 
 export default function ArsenalScreen() {
   const params = useLocalSearchParams<{ section?: string }>();
+  const { width } = useWindowDimensions();
   const { status, save, reloadSave } = useSystemHunter();
   const { triggerFeedback } = useSystemSettings();
+  const { showToast } = useSystemToast();
   const { enqueueVfx } = useSystemVfx();
 
   const [subTab, setSubTab] = useState<ArsenalSubTab>("armory");
-  const [notice, setNotice] = useState<string | null>(null);
+  const horizontalPad = width < 380 ? 12 : SYSTEM_SPACING.md;
 
   useEffect(() => {
     if (
@@ -84,7 +86,7 @@ export default function ArsenalScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingHorizontal: horizontalPad }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -115,27 +117,6 @@ export default function ArsenalScreen() {
             </View>
           </View>
         </View>
-
-        {notice ? (
-          <View style={styles.noticeRow}>
-            <MaterialCommunityIcons
-              name="information-outline"
-              size={18}
-              color={SYSTEM_COLORS.cyan}
-            />
-            <SystemText variant="caption" color={SYSTEM_COLORS.text1} style={styles.flexText}>
-              {notice}
-            </SystemText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss notice"
-              onPress={() => setNotice(null)}
-              style={styles.dismissBtn}
-            >
-              <MaterialCommunityIcons name="close" size={18} color={SYSTEM_COLORS.text2} />
-            </Pressable>
-          </View>
-        ) : null}
 
         <ScrollView
           horizontal
@@ -177,23 +158,23 @@ export default function ArsenalScreen() {
                 shadowId: shadow.id,
               })
             }
-            onNotice={setNotice}
+            onNotice={showToast}
           />
         ) : null}
 
         {subTab === "armory" ? (
           <ArmorySection
             onGoToShop={() => setSubTab("shop")}
-            onNotice={setNotice}
+            onNotice={showToast}
           />
         ) : null}
 
-        {subTab === "shop" ? <ShopSection onNotice={setNotice} /> : null}
+        {subTab === "shop" ? <ShopSection onNotice={showToast} /> : null}
 
         {subTab === "gpa" ? <GpaSimulatorSection /> : null}
 
         {subTab === "settings" ? (
-          <ArsenalSettingsSection onNotice={setNotice} />
+          <ArsenalSettingsSection onNotice={showToast} />
         ) : null}
       </ScrollView>
     </SafeAreaView>
@@ -211,7 +192,7 @@ const styles = StyleSheet.create({
     padding: SYSTEM_SPACING.md,
   },
   content: {
-    padding: SYSTEM_SPACING.md,
+    paddingVertical: SYSTEM_SPACING.md,
     gap: SYSTEM_SPACING.md,
     paddingBottom: SYSTEM_SPACING.xl,
   },
@@ -230,25 +211,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-  },
-  noticeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SYSTEM_SPACING.sm,
-    borderWidth: 1,
-    borderColor: SYSTEM_COLORS.cyan,
-    backgroundColor: SYSTEM_COLORS.cyanDim,
-    paddingLeft: SYSTEM_SPACING.sm + 4,
-    minHeight: MIN_TOUCH_TARGET,
-  },
-  flexText: {
-    flex: 1,
-  },
-  dismissBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
   },
   tabsRow: {
     flexDirection: "row",

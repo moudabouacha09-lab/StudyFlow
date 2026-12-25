@@ -5,6 +5,7 @@ import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import {
   ItemSlot,
+  ItemSlotGrid,
   Sprite,
   SystemButton,
   SystemText,
@@ -78,7 +79,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
   return (
     <View style={styles.container}>
       {/* Active Loadout Summary */}
-      <View style={styles.loadoutGrid}>
+      <ItemSlotGrid>
         <ItemSlot
           slotLabel="WEAPON"
           state={equippedWeapon ? "equipped" : "empty"}
@@ -94,7 +95,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 }
               : undefined
           }
-          style={styles.half}
+          style={styles.slotFill}
         />
         <ItemSlot
           slotLabel="SHADOW"
@@ -112,7 +113,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 }
               : undefined
           }
-          style={styles.half}
+          style={styles.slotFill}
         />
         <ItemSlot
           slotLabel="ARMOR"
@@ -129,7 +130,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 }
               : undefined
           }
-          style={styles.half}
+          style={styles.slotFill}
         />
         <ItemSlot
           slotLabel="ARTIFACT"
@@ -146,9 +147,9 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 }
               : undefined
           }
-          style={styles.half}
+          style={styles.slotFill}
         />
-      </View>
+      </ItemSlotGrid>
 
       {/* Filter Bar */}
       <View style={styles.filterRow}>
@@ -160,7 +161,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               onPress={() => {
-                triggerFeedback("tap");
+                triggerFeedback("tab_change");
                 setFilter(f.id);
               }}
               style={[styles.filterBtn, active ? styles.filterBtnActive : null]}
@@ -169,6 +170,9 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 variant="caption"
                 role="display"
                 weight="bold"
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={styles.filterLabel}
                 color={active ? SYSTEM_COLORS.cyan : SYSTEM_COLORS.text2}
               >
                 {f.label}
@@ -179,7 +183,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
       </View>
 
       {filter === "weapons" ? (
-        <View style={styles.loadoutGrid}>
+        <ItemSlotGrid>
           {weapons.map((item) => {
             const owned =
               item.tier === "legendary"
@@ -197,7 +201,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 subtitle={item.v1BonusText}
                 price={!owned ? item.cost : undefined}
                 shortfall={!owned && shortfall > 0 ? shortfall : undefined}
-                style={styles.half}
+                style={styles.slotFill}
                 onPress={() => {
                   if (!owned) {
                     onNotice(`${item.name} is sold in SHOP for ${item.cost.toLocaleString()} gold.`);
@@ -217,11 +221,11 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
               />
             );
           })}
-        </View>
+        </ItemSlotGrid>
       ) : null}
 
       {filter === "armor" ? (
-        <View style={styles.loadoutGrid}>
+        <ItemSlotGrid>
           {armors.map((item) => {
             const owned = ownedEq.has(item.id as never);
             const equipped = save.inventory.equippedArmorId === item.id;
@@ -236,7 +240,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 subtitle={item.v1BonusText}
                 price={!owned ? item.cost : undefined}
                 shortfall={!owned && shortfall > 0 ? shortfall : undefined}
-                style={styles.half}
+                style={styles.slotFill}
                 onPress={() => {
                   if (!owned) {
                     onGoToShop();
@@ -255,11 +259,11 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
               />
             );
           })}
-        </View>
+        </ItemSlotGrid>
       ) : null}
 
       {filter === "artifacts" ? (
-        <View style={styles.loadoutGrid}>
+        <ItemSlotGrid>
           {artifacts.map((item) => {
             const owned = ownedEq.has(item.id as never);
             const equipped = save.inventory.equippedArtifactId === item.id;
@@ -274,7 +278,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
                 subtitle={item.v1BonusText}
                 price={!owned ? item.cost : undefined}
                 shortfall={!owned && shortfall > 0 ? shortfall : undefined}
-                style={styles.half}
+                style={styles.slotFill}
                 onPress={() => {
                   if (!owned) {
                     onGoToShop();
@@ -293,7 +297,7 @@ export function ArmorySection({ onGoToShop, onNotice }: ArmorySectionProps) {
               />
             );
           })}
-        </View>
+        </ItemSlotGrid>
       ) : null}
 
       {filter === "skills" ? (
@@ -372,13 +376,8 @@ const styles = StyleSheet.create({
   container: {
     gap: SYSTEM_SPACING.md,
   },
-  loadoutGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: SYSTEM_SPACING.sm,
-  },
-  half: {
-    width: "48.6%",
+  slotFill: {
+    flex: 1,
   },
   filterRow: {
     flexDirection: "row",
@@ -389,8 +388,13 @@ const styles = StyleSheet.create({
   filterBtn: {
     flex: 1,
     minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: 2,
     alignItems: "center",
     justifyContent: "center",
+  },
+  filterLabel: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   filterBtnActive: {
     borderBottomWidth: 2,

@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useSystemSettings } from "@/app/context/system-settings-context";
+import { useSystemToast } from "@/app/context/system-toast-context";
 import { BackupRestorePanel } from "@/components/arsenal/BackupRestorePanel";
 import { ConsoleSyncPanel } from "@/components/arsenal/ConsoleSyncPanel";
 import { S1CurriculumSection } from "@/components/space/S1CurriculumSection";
@@ -25,10 +26,10 @@ const SUB_TABS: Array<{ id: SpaceSubTab; label: string }> = [
 ];
 
 export default function SpaceScreen() {
-  const params = useLocalSearchParams<{ section?: string }>();
+  const params = useLocalSearchParams<{ section?: string; moduleId?: string }>();
   const { isOffline, triggerFeedback } = useSystemSettings();
+  const { showToast } = useSystemToast();
   const [subTab, setSubTab] = useState<SpaceSubTab>("vault");
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (
@@ -63,27 +64,6 @@ export default function SpaceScreen() {
           </View>
         </View>
 
-        {notice ? (
-          <View style={styles.noticeRow}>
-            <MaterialCommunityIcons
-              name="information-outline"
-              size={18}
-              color={SYSTEM_COLORS.cyan}
-            />
-            <SystemText variant="caption" color={SYSTEM_COLORS.text1} style={styles.flexText}>
-              {notice}
-            </SystemText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss notice"
-              onPress={() => setNotice(null)}
-              style={styles.dismissBtn}
-            >
-              <MaterialCommunityIcons name="close" size={18} color={SYSTEM_COLORS.text2} />
-            </Pressable>
-          </View>
-        ) : null}
-
         <View style={styles.tabsRow}>
           {SUB_TABS.map((tab) => {
             const active = subTab === tab.id;
@@ -111,12 +91,17 @@ export default function SpaceScreen() {
           })}
         </View>
 
-        {subTab === "vault" ? <VaultBrowserSection onNotice={setNotice} /> : null}
-        {subTab === "curriculum" ? <S1CurriculumSection onNotice={setNotice} /> : null}
+        {subTab === "vault" ? <VaultBrowserSection onNotice={showToast} /> : null}
+        {subTab === "curriculum" ? (
+          <S1CurriculumSection
+            onNotice={showToast}
+            initialModuleId={typeof params.moduleId === "string" ? params.moduleId : undefined}
+          />
+        ) : null}
         {subTab === "backup" ? (
           <>
-            <BackupRestorePanel onNotice={setNotice} />
-            <ConsoleSyncPanel onNotice={setNotice} />
+            <BackupRestorePanel onNotice={showToast} />
+            <ConsoleSyncPanel onNotice={showToast} />
           </>
         ) : null}
       </ScrollView>
@@ -149,25 +134,6 @@ const styles = StyleSheet.create({
     backgroundColor: SYSTEM_COLORS.abyss,
     paddingHorizontal: SYSTEM_SPACING.sm,
     paddingVertical: 4,
-  },
-  noticeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SYSTEM_SPACING.sm,
-    borderWidth: 1,
-    borderColor: SYSTEM_COLORS.cyan,
-    backgroundColor: SYSTEM_COLORS.cyanDim,
-    paddingLeft: SYSTEM_SPACING.sm + 4,
-    minHeight: MIN_TOUCH_TARGET,
-  },
-  flexText: {
-    flex: 1,
-  },
-  dismissBtn: {
-    width: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    alignItems: "center",
-    justifyContent: "center",
   },
   tabsRow: {
     flexDirection: "row",

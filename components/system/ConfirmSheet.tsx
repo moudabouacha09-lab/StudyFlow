@@ -22,6 +22,7 @@ export type ConfirmSheetProps = {
   tone?: SystemTone;
   destructive?: boolean;
   loading?: boolean;
+  playOpenSound?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -36,9 +37,14 @@ export function ConfirmSheet({
   tone,
   destructive = false,
   loading = false,
+  playOpenSound = false,
   onConfirm,
   onCancel,
 }: ConfirmSheetProps) {
+  if (!visible) {
+    return null;
+  }
+
   const windowTone: SystemTone = tone ?? (destructive ? "crimson" : "cyan");
 
   return (
@@ -58,7 +64,7 @@ export function ConfirmSheet({
             systemTagLabel="[SYSTEM]"
             title={title}
             animateOnMount
-            playOpenSound
+            playOpenSound={playOpenSound}
           >
             <View style={styles.body}>
               <SystemText variant="body" color={SYSTEM_COLORS.text2}>
