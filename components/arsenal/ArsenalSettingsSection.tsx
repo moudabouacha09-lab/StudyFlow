@@ -25,6 +25,7 @@ import {
   SFX_VOLUME_PRESETS,
 } from "@/lib/settings-model";
 import { playSystemFeedback } from "@/lib/system-feedback";
+import { createDefaultSystemSaveV2 } from "@/lib/save-schema";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { ConsoleSyncPanel } from "./ConsoleSyncPanel";
 
@@ -76,7 +77,8 @@ type ArsenalSettingsSectionProps = {
 
 export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps) {
   const router = useRouter();
-  const { semester } = useSystemHunter();
+  const { semester, applyRestoredSaveAndSemester } = useSystemHunter();
+  const [confirmReset, setConfirmReset] = useState(false);
   const { settings, updateSettings, systemReduceMotion, triggerFeedback } =
     useSystemSettings();
   const {
@@ -613,6 +615,27 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
       </SystemWindow>
 
       <ConsoleSyncPanel onNotice={onNotice} />
+
+      
+      <SystemWindow tone="crimson" title="Reset Progress">
+        <View style={styles.togglesList}>
+          <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+            Reset to Day 1 seed (Lv5, 780 XP, 350 gold, Kasaka, 13 weapons). Current progress is erased.
+          </SystemText>
+          <SystemButton
+            label={confirmReset ? "Tap again to confirm reset" : "Reset Progress"}
+            icon="restart"
+            variant="secondary"
+            fullWidth
+            onPress={async () => {
+              if (!confirmReset) { setConfirmReset(true); return; }
+              await applyRestoredSaveAndSemester(createDefaultSystemSaveV2(), semester);
+              setConfirmReset(false);
+              onNotice("Progress reset to Day 1 seed.");
+            }}
+          />
+        </View>
+      </SystemWindow>
 
       <BackupRestorePanel onNotice={onNotice} />
 
