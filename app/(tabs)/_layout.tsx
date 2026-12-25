@@ -1,105 +1,33 @@
-import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { Tabs } from "expo-router";
-import { Platform, StyleSheet } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import React from "react";
 
-import { HapticTab } from "@/components/haptic-tab";
-import { premiumColors } from "@/constants/premium-ui";
+import { SystemTabBar } from "@/components/system";
+import { SYSTEM_COLORS } from "@/constants/system-tokens";
 
 export default function TabLayout() {
-  const insets = useSafeAreaInsets();
-  const bottomPadding = Platform.OS === "web" ? 10 : Math.max(insets.bottom, 8);
-  const tabBarHeight = 70 + bottomPadding;
-  const runtimeTabOptions = { unmountOnBlur: true } as Record<string, unknown>;
-
   return (
     <Tabs
+      tabBar={(props) => <SystemTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         lazy: true,
-        ...runtimeTabOptions,
-        tabBarButton: HapticTab,
-        tabBarActiveTintColor: premiumColors.tabActive,
-        tabBarInactiveTintColor: premiumColors.tabInactive,
-        tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: styles.label,
-        tabBarStyle: {
-          ...styles.tabBar,
-          paddingTop: 8,
-          paddingBottom: bottomPadding,
-          height: tabBarHeight,
-        },
+        sceneStyle: { backgroundColor: SYSTEM_COLORS.void },
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: "Home",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="home-variant" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="study-log"
-        options={{
-          title: "Log",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="notebook-edit" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="planning"
-        options={{
-          title: "Planning",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="calendar-check-outline" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="study-space"
-        options={{
-          title: "Space",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="folder-multiple-image" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="analytics"
-        options={{
-          title: "Analytics",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="chart-donut" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="runes"
-        options={{
-          title: "Runes",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="shield-star-outline" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="coach"
-        options={{
-          title: "Coach",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="target-account" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: "Settings",
-          tabBarIcon: ({ color }) => <MaterialCommunityIcons size={24} name="cog-outline" color={color} />,
-        }}
-      />
+      <Tabs.Screen name="index" options={{ title: "STATUS" }} />
+      <Tabs.Screen name="quests" options={{ title: "QUESTS" }} />
+      <Tabs.Screen name="space" options={{ title: "SPACE" }} />
+      <Tabs.Screen name="architect" options={{ title: "ARCHITECT" }} />
+      <Tabs.Screen name="arsenal" options={{ title: "ARSENAL" }} />
+
+      {/* Legacy v1 tab files retained on disk until Prompts 4–6 migrate/retire them. */}
+      <Tabs.Screen name="study-log" options={{ href: null }} />
+      <Tabs.Screen name="planning" options={{ href: null }} />
+      <Tabs.Screen name="study-space" options={{ href: null }} />
+      <Tabs.Screen name="analytics" options={{ href: null }} />
+      <Tabs.Screen name="runes" options={{ href: null }} />
+      <Tabs.Screen name="coach" options={{ href: null }} />
+      <Tabs.Screen name="settings" options={{ href: null }} />
     </Tabs>
   );
 }
-
-const styles = StyleSheet.create({
-  tabBar: {
-    backgroundColor: premiumColors.tabBackground,
-    borderTopWidth: 1,
-    borderTopColor: premiumColors.border,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-});

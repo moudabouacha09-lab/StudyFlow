@@ -82,7 +82,7 @@ export default function Step3Analysis() {
           <View className="gap-2 items-center">
             <Text className="text-3xl font-bold text-foreground">Finishing Setup</Text>
             <Text className="text-base text-muted text-center">
-              StudyFlow is saving your manual subject structure so progress, analytics, and coach suggestions all work offline.
+              THE SYSTEM -by the Architect- is saving your manual subject structure so progress, analytics, and coach suggestions all work offline.
             </Text>
           </View>
 

@@ -1,515 +1,882 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import React, { useEffect } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { useRouter } from "expo-router";
-import * as Haptics from "expo-haptics";
-
-import { useHunter } from "@/app/context/hunter-context";
-import { usePlanning } from "@/app/context/planning-context";
-import { useStudyData } from "@/app/context/study-data-context";
-import { AppScreen } from "@/components/app-screen";
+import { useIsFocused } from "@react-navigation/native";
+import { useRouter, type Href } from "expo-router";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  BossBattlePanel,
-  DailyMissionsPanel,
-  ExtraGatesPanel,
-  HunterRankCard,
-  LegendaryArsenalPanel,
-  ShadowArmyPanel,
-  SkillTreePanel,
-  WeeklyChallengesPanel,
-} from "@/components/hunter/hunter-system-ui";
-import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
-import { ProgressRing } from "@/components/study/progress-ring";
-import { premiumColors, spacing, typography, uiStyles } from "@/constants/premium-ui";
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-const DEFAULT_BAC_EXAM_DATE = "2026-06-07";
-const DAILY_QUOTES = [
-  "النجاح ليس مصادفة، بل هو نتيجة عمل متواصل 💪",
-  "كل دقيقة تذاكر فيها اليوم هي نقطة في ورقة الامتحان غداً 📝",
-  "الباكالوريا ليست نهاية الطريق، بل بداية المجد 🎓",
-  "تعب الدراسة أهون من تعب الندم 📚",
-  "أنت أقوى مما تظن، واصل 🔥",
-  "النوم الهنيء ليلة النتائج يستحق كل هذا التعب ✨",
-  "ركز على هدفك، الوقت لا يرحم ⏳",
-  "كل مسألة حللتها اليوم هي ثقة إضافية يوم الامتحان 💡",
-  "المذاكرة بتعب أحسن من البكاء بندم 😤",
-  "أنت لم تصل لهنا بالصدفة، واصل المشوار 🚀",
-  "الفجر وقت الأبطال، قم وذاكر ⭐",
-  "كل يوم تتقدم فيه هو يوم أقل على النجاح 📅",
-  "لا تقارن نفسك بغيرك، قارنها بأمسك 🪞",
-  "الصبر مفتاح الفرج، وأنت على الطريق الصح 🗝️",
-  "عقلك أقوى من أي كتاب، استخدمه جيداً 🧠",
-  "الليلة التي تنام فيها مرتاح الضمير تستحق الدراسة 🌙",
-  "النجاح حليف من يستمر لا من يتوقف 🏆",
-  "فيزياء اليوم، راحة الغد 🔬",
-  "أنت بطل الباك قبل أن تدخل القاعة 👑",
-  "كل صفحة تقرأها تقربك من حلمك 📖",
-];
+import { useGateModal } from "@/app/context/gate-modal-context";
+import { useSystemHunter } from "@/app/context/system-hunter-context";
+import { useSystemSettings } from "@/app/context/system-settings-context";
+import {
+  Banner,
+  ConfirmSheet,
+  Sprite,
+  StatBar,
+  StateView,
+  SystemButton,
+  SystemText,
+  SystemWindow,
+  type ConfirmDiffRow,
+} from "@/components/system";
+import {
+  MIN_TOUCH_TARGET,
+  SYSTEM_COLORS,
+  SYSTEM_SPACING,
+} from "@/constants/system-tokens";
+import { LEVEL_UP_REWARDS } from "@/lib/balance";
+import {
+  CORE_STAT_KEYS,
+  type CoreStatKey,
+} from "@/lib/save-schema";
+import { selectStatusBanner } from "@/lib/status-banner";
+import { computeModuleCurrentAverage } from "@/lib/university-s1-curriculum";
 
-const MOTIVATIONAL_QUOTES = [
-  "النجاح ليس مصادفة، بل هو نتيجة عمل متواصل 💪",
-  "كل دقيقة تذاكر فيها اليوم هي نقطة في ورقة الامتحان غداً 📝",
-  "الباكالوريا ليست نهاية الطريق، بل بداية المجد 🎓",
-  "تعب الدراسة أهون من تعب الندم 📚",
-  "أنت أقوى مما تظن، واصل 🔥",
-  "النوم الهنيء ليلة النتائج يستحق كل هذا التعب ✨",
-  "ركز على هدفك، الوقت لا يرحم ⏳",
-  "كل مسألة حللتها اليوم هي ثقة إضافية يوم الامتحان 💡",
-  "المذاكرة بتعب أحسن من البكاء بندم 😤",
-  "أنت لم تصل لهنا بالصدفة، واص�💪",
-];
+const STAT_META: Record<CoreStatKey, { label: string; hint: string }> = {
+  INT: { label: "INT", hint: "Math, physics, systems" },
+  WIS: { label: "WIS", hint: "Chemistry, languages" },
+  VIT: { label: "VIT", hint: "Sport, sleep" },
+  AGI: { label: "AGI", hint: "Code, drills" },
+  PER: { label: "PER", hint: "Stats, planning" },
+};
 
-export default function TabIndex() {
+function createEmptyPending(): Record<CoreStatKey, number> {
+  return { INT: 0, WIS: 0, VIT: 0, AGI: 0, PER: 0 };
+}
+
+export default function StatusScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const { isReady, subjectsOverview, analytics, coach } = useStudyData();
-  const formatProgress = (val: number) => Math.round(val);
-  const getDayOfYear = (date: Date) => {
-    const start = new Date(date.getFullYear(), 0, 0);
-    const diff = (date.getTime() - start.getTime()) + ((start.getTimezoneOffset() - date.getTimezoneOffset()) * 60 * 1000);
-    return Math.floor(diff / 86400000);
-  };
-  const { isReady: isHunterReady, syncSubjectProgressAchievement, profile } = useHunter();
-  const { isReady: isPlanningReady, isInitialized: isPlanningInitialized, overview: planningOverview } = usePlanning();
-  const stackCards = width < 390;
-  const today = new Date();
-  const todayStart = new Date(today);
-  todayStart.setHours(0, 0, 0, 0);
-  const quotePool = DAILY_QUOTES.length > 0 ? DAILY_QUOTES : MOTIVATIONAL_QUOTES;
-  const quoteOfTheDay = quotePool[getDayOfYear(todayStart) % quotePool.length];
-  const resolvedExamDate = new Date(`${DEFAULT_BAC_EXAM_DATE}T00:00:00`);
-  resolvedExamDate.setHours(0, 0, 0, 0);
-  const daysRemaining = Math.ceil((resolvedExamDate.getTime() - todayStart.getTime()) / 86400000);
-  const countdownColor =
-    daysRemaining >= 14
-      ? premiumColors.green
-      : daysRemaining >= 7
-        ? premiumColors.warning
-        : premiumColors.danger;
-  const countdownTint =
-    daysRemaining >= 14
-      ? "rgba(48, 209, 88, 0.12)"
-      : daysRemaining >= 7
-        ? "rgba(255, 214, 10, 0.12)"
-        : "rgba(255, 59, 48, 0.12)";
-  const planningProgressColor =
-    planningOverview.completionPercentage > 70
-      ? premiumColors.green
-      : planningOverview.completionPercentage >= 40
-        ? premiumColors.warning
-        : premiumColors.danger;
-  const planningHelper = !isPlanningReady || !isPlanningInitialized
-    ? "Open Planning to preload your schedule."
-    : planningOverview.todayRemainingTasks > 0
-      ? `${planningOverview.todayRemainingTasks} tasks remaining today`
-      : "All done for today! 🎉";
+  const isFocused = useIsFocused();
+  const { width, fontScale } = useWindowDimensions();
+  const { isOffline, triggerFeedback } = useSystemSettings();
+  const { openGateSetup, openActiveGate } = useGateModal();
+  const {
+    status,
+    errorMessage,
+    save,
+    levelState,
+    equippedWeapon,
+    equippedShadow,
+    semester,
+    weeklyMinutesByModule,
+    allocateStats,
+    reloadSave,
+  } = useSystemHunter();
 
-  const displayCountdownMessage =
-    daysRemaining === 0
-      ? "اليوم هو اليوم! أنت جاهز 💪"
-      : `باقي ${Math.max(daysRemaining, 0)} يوم على الباكالوريا 🎓`;
-  const displayStreakBadge = analytics.streakMilestoneLabel ?? "استمر اليوم لتقوية السلسلة";
+  const [focusTrigger, setFocusTrigger] = useState(0);
+  const [bannerNowMs, setBannerNowMs] = useState(() => Date.now());
+  const [pendingStats, setPendingStats] = useState<Record<CoreStatKey, number>>(
+    createEmptyPending,
+  );
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [allocError, setAllocError] = useState<string | null>(null);
 
-  const availableGatesCount = isHunterReady ? profile.extraGates.filter(gate => 
-    gate.availableAt && new Date(gate.availableAt) <= today && !gate.active && !gate.completedAt && 
-    (!gate.expiresAt || new Date(gate.expiresAt) > today)
-  ).length : 0;
-
+  // Trigger the single 3-second hero float once whenever STATUS regains focus.
   useEffect(() => {
-    if (isReady && subjectsOverview.length === 0) {
-      router.replace("/setup/step1-subjects");
+    if (isFocused) {
+      setFocusTrigger((count) => count + 1);
+      setBannerNowMs(Date.now());
     }
-  }, [isReady, router, subjectsOverview.length]);
+  }, [isFocused]);
 
-  useEffect(() => {
-    if (!isReady || !isHunterReady || subjectsOverview.length === 0) {
+  const singleColumnModules = width < 350 || fontScale > 1.18;
+
+  const totalPending = CORE_STAT_KEYS.reduce((sum, key) => sum + pendingStats[key], 0);
+  const unspentAvailable = save ? save.player.unspentStatPoints : 0;
+  const remainingPoints = Math.max(0, unspentAvailable - totalPending);
+
+  const banner = useMemo(() => {
+    if (!save) return null;
+    return selectStatusBanner({
+      save,
+      modules: semester.modules,
+      weeklyMinutesByModule,
+      nowMs: bannerNowMs,
+    });
+  }, [bannerNowMs, save, semester.modules, weeklyMinutesByModule]);
+
+  const diffRows: ConfirmDiffRow[] = useMemo(() => {
+    if (!save) return [];
+    return CORE_STAT_KEYS.filter((key) => pendingStats[key] > 0).map((key) => ({
+      label: key,
+      before: String(save.player.stats[key]),
+      after: String(save.player.stats[key] + pendingStats[key]),
+    }));
+  }, [save, pendingStats]);
+
+  const adjustPending = (stat: CoreStatKey, delta: 1 | -1) => {
+    setAllocError(null);
+    if (delta === 1 && remainingPoints <= 0) {
       return;
     }
+    if (delta === -1 && pendingStats[stat] <= 0) {
+      return;
+    }
+    triggerFeedback("tap");
+    setPendingStats((prev) => ({
+      ...prev,
+      [stat]: Math.max(0, prev[stat] + delta),
+    }));
+  };
 
-    const allSubjectsReady = subjectsOverview.every(
-      (subject) => Number(subject.averageLessonProgress) >= 80,
-    );
-    void syncSubjectProgressAchievement(allSubjectsReady);
-  }, [isHunterReady, isReady, subjectsOverview, syncSubjectProgressAchievement]);
+  const handleConfirmAllocation = () => {
+    const res = allocateStats(pendingStats);
+    setConfirmOpen(false);
+    if (!res.ok) {
+      setAllocError(res.error ?? "Unable to allocate stat points.");
+      return;
+    }
+    triggerFeedback("confirm");
+    setPendingStats(createEmptyPending());
+    setAllocError(null);
+  };
 
-  if (!isReady || !isHunterReady) {
+  if (status === "loading") {
     return (
-      <AppScreen scroll={false} tabBarPadding contentClassName="items-center justify-center">
-        <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={premiumColors.indigo} />
+      <SafeAreaView style={styles.screen} edges={["top"]}>
+        <View style={styles.centeredPad}>
+          <StateView
+            mode="loading"
+            title="Initializing THE SYSTEM"
+            message="Verifying save schema and checking backup status."
+          />
         </View>
-      </AppScreen>
+      </SafeAreaView>
     );
   }
 
+  if (status === "error" || !save || !levelState || !banner) {
+    return (
+      <SafeAreaView style={styles.screen} edges={["top"]}>
+        <View style={styles.centeredPad}>
+          <StateView
+            mode="error"
+            title="Save data unavailable"
+            message={
+              errorMessage ?? "Unable to read your local hunter save."
+            }
+            actionLabel="Retry load"
+            onAction={() => void reloadSave()}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const rankDisplay =
+    levelState.rank === "SHADOW MONARCH" ? "MONARCH" : `RANK ${levelState.rank}`;
+
   return (
-    <AppScreen tabBarPadding>
-      <View style={styles.page}>
-        <View style={styles.heroHeader}>
-          <Text style={styles.eyebrow}>OFFLINE STUDY COMPANION</Text>
-          <Text style={typography.appTitle}>StudyFlow</Text>
-          <Text style={typography.body}>
-            Keep your subjects balanced, track real lesson progress, and stay motivated with a cleaner daily study flow.
-          </Text>
-        </View>
-
-        <HunterRankCard />
-
-        {availableGatesCount > 0 && (
-          <View style={[styles.quoteCard, { borderColor: "#00e5ff", backgroundColor: "rgba(0, 229, 255, 0.1)" }]}>
-            <View style={styles.quoteHeader}>
-              <MaterialCommunityIcons name="gate" size={20} color="#00e5ff" />
-              <Text style={[styles.quoteLabel, { color: "#00e5ff", fontFamily: "Orbitron" }]}>NEW GATE AVAILABLE 🚪</Text>
+    <SafeAreaView style={styles.screen} edges={["top"]}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* 1. HEADER: Rank, Level, XP bar, Gold */}
+        <SystemWindow tone="cyan" contentPadding={SYSTEM_SPACING.md}>
+          <View style={styles.headerTopRow}>
+            <View style={styles.rankBlock}>
+              <View style={styles.rankBadge}>
+                <SystemText
+                  variant="caption"
+                  role="display"
+                  weight="bold"
+                  color={SYSTEM_COLORS.cyan}
+                  tabular
+                >
+                  {rankDisplay}
+                </SystemText>
+              </View>
+              <SystemText variant="title" weight="bold" tabular>
+                {`LV ${levelState.level}`}
+              </SystemText>
+              {save.player.hunterName ? (
+                <SystemText
+                  variant="caption"
+                  role="display"
+                  weight="semibold"
+                  color={SYSTEM_COLORS.text2}
+                  numberOfLines={1}
+                >
+                  {save.player.hunterName}
+                </SystemText>
+              ) : null}
             </View>
-            <Text style={{ color: "#c8d4ff", fontSize: 14, fontWeight: "700" }}>
-              {availableGatesCount} extra gate(s) detected. Check the Extra Gates panel below.
-            </Text>
+
+            <View style={styles.headerRightCol}>
+              {isOffline ? (
+                <View style={styles.offlineChip}>
+                  <MaterialCommunityIcons
+                    name="wifi-off"
+                    size={12}
+                    color={SYSTEM_COLORS.text2}
+                  />
+                  <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                    Offline
+                  </SystemText>
+                </View>
+              ) : null}
+              <View style={styles.goldPill}>
+                <Sprite spriteKey="coin" size={18} accessibilityLabel="Gold" />
+                <SystemText
+                  variant="heading"
+                  weight="bold"
+                  color={SYSTEM_COLORS.gold}
+                  tabular
+                >
+                  {save.player.gold.toLocaleString()}
+                </SystemText>
+              </View>
+            </View>
           </View>
-        )}
 
-        <View style={[styles.topCardsRow, stackCards && styles.stackColumn]}>
-          <AppCard style={[styles.topCard, { backgroundColor: countdownTint }]}>
-            <View style={styles.topCardHeader}>
-              <MaterialCommunityIcons name="calendar-clock-outline" size={22} color={countdownColor} />
-              <Text style={[styles.topCardLabel, { color: countdownColor }]}>Countdown</Text>            </View>
-            <Text style={[styles.topCardValue, styles.arabicText]}>{displayCountdownMessage}</Text>
-          </AppCard>
-
-          <AppCard style={[styles.topCard, styles.streakCard]}>
-            <View style={styles.topCardHeader}>
-              <MaterialCommunityIcons name="fire" size={22} color="#FF8A00" />
-              <Text style={styles.topCardLabel}>Streak</Text>
-            </View>
-            <Text style={[styles.streakValue, styles.arabicText]}>🔥 {analytics.currentStreak} يوم متواصل</Text>
-            <Text style={[typography.caption, styles.arabicText]}>{displayStreakBadge}</Text>
-          </AppCard>
-        </View>
-
-        <AppCard style={styles.heroCard}>
-          <ProgressRing
-            progress={analytics.overallProgress}
-            helper="Overall progress is weighted by subject coefficient."
+          <StatBar
+            label="EXPERIENCE"
+            current={levelState.xpIntoLevel}
+            max={levelState.xpForNextLevel}
+            unit="XP"
+            tone="cyan"
+            height={10}
+            style={styles.xpBar}
           />
+        </SystemWindow>
 
-          <View style={styles.quoteCard}>
-            <View style={styles.quoteHeader}>
-              <MaterialCommunityIcons name="format-quote-close" size={20} color={premiumColors.indigo} />
-              <Text style={styles.quoteLabel}>Daily Motivational Quote</Text>
-            </View>
-            <Text style={[styles.quoteText, styles.arabicText]}>{quoteOfTheDay}</Text>
-          </View>
-
-          <View style={[styles.statRow, stackCards && styles.stackColumn]}>
-            <StatTile
-              label="Weekly logs"
-              value={`${analytics.weeklyLogsCompleted}/${analytics.weeklyLogTarget}`}
-              helper={`${analytics.weeklyLogsRemaining} left this week`}
-            />
-            <StatTile
-              label="Today"
-              value={analytics.todayLogsCompleted}
-              helper="Sessions saved today"
-            />
-          </View>
-
-          <View style={styles.focusPanel}>
-            <Text style={typography.statLabel}>Coach focus</Text>
-            <View style={styles.focusHeader}>
-              <Text numberOfLines={2} style={styles.focusSubject}>
-                {coach.focusSubject}
-              </Text>
-              <SubjectBadge subjectName={coach.focusSubject} label="PRIORITY" />
-            </View>
-            <Text style={typography.body}>{coach.balanceAdvice}</Text>
-          </View>
-        </AppCard>
-
-        <DailyMissionsPanel />
-
-        <WeeklyChallengesPanel />
-
-        <BossBattlePanel />
-
-        <ShadowArmyPanel />
-
-        <SkillTreePanel />
-
-        <LegendaryArsenalPanel />
-
-        <ExtraGatesPanel />
-
-        <AppCard>
-          <AppSectionHeader
-            title="Planning Progress"
-            subtitle="Track checklist momentum across your full exam schedule."
-          />
-
-          <View style={styles.planningProgressHeader}>
-            <Text style={styles.planningProgressValue}>
-              {planningOverview.completedTasks}/{planningOverview.totalTasks}
-            </Text>
-            <Text style={typography.caption}>tasks completed</Text>
-          </View>
-
-          <View style={uiStyles.progressTrack}>
-            <View
-              style={[
-                uiStyles.progressFill,
-                {
-                  width: `${planningOverview.completionPercentage}%`,
-                  minWidth: planningOverview.totalTasks > 0 ? 10 : 0,
-                  backgroundColor: planningProgressColor,
-                },
-              ]}
-            />
-          </View>
-
-          <Text style={[typography.body, styles.planningHelper]}>{planningHelper}</Text>
-        </AppCard>
-
-        <View style={[styles.actionRow, stackCards && styles.stackColumn]}>
-          <AppButton
-            label="Log Study"
-            style={styles.flexButton}
+        {/* 2. HERO: static sprite + equipped weapon + equipped shadow */}
+        <View style={styles.heroStage}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              equippedWeapon ? `Weapon: ${equippedWeapon.name}` : "Weapon slot empty"
+            }
             onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              router.push("/study-log");
+              triggerFeedback("tap");
+              router.push("/(tabs)/arsenal" as Href);
             }}
-          />
-          <AppButton
-            label="Add Subject"
-            variant="secondary"
-            style={styles.flexButton}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/setup/step1-subjects");
-            }}
-          />
-        </View>
+            style={styles.equipBox}
+          >
+            <SystemText
+              variant="caption"
+              role="display"
+              weight="semibold"
+              color={SYSTEM_COLORS.text2}
+            >
+              WEAPON
+            </SystemText>
+            {equippedWeapon ? (
+              <>
+                <Sprite spriteKey={equippedWeapon.spriteKey} size={48} />
+                <SystemText
+                  variant="caption"
+                  weight="medium"
+                  color={SYSTEM_COLORS.text1}
+                  numberOfLines={1}
+                  style={styles.equipLabel}
+                >
+                  {equippedWeapon.name}
+                </SystemText>
+              </>
+            ) : (
+              <>
+                <MaterialCommunityIcons
+                  name="sword"
+                  size={24}
+                  color={SYSTEM_COLORS.text3}
+                />
+                <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                  None
+                </SystemText>
+              </>
+            )}
+          </Pressable>
 
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeadingRow}>
-            <AppSectionHeader title="Your subjects" subtitle="Tap a subject to manage lessons, files, and notes." />
-            <Text style={typography.caption}>{subjectsOverview.length} total</Text>
+          <View style={styles.heroCenter}>
+            <Sprite
+              spriteKey="hero"
+              size={128}
+              animate="focus_float"
+              active={isFocused}
+              triggerKey={focusTrigger}
+              accessibilityLabel="Hunter hero"
+            />
           </View>
 
-          {subjectsOverview.map((subject) => {
-            const progress = Number(subject.averageLessonProgress) || 0;
-            const accentColor = getSubjectCardAccent(subject.name);
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              equippedShadow ? `Shadow: ${equippedShadow.title}` : "Shadow slot empty"
+            }
+            onPress={() => {
+              triggerFeedback("tap");
+              router.push("/(tabs)/arsenal" as Href);
+            }}
+            style={[
+              styles.equipBox,
+              equippedShadow ? styles.shadowEquipBorder : null,
+            ]}
+          >
+            <SystemText
+              variant="caption"
+              role="display"
+              weight="semibold"
+              color={SYSTEM_COLORS.text2}
+            >
+              SHADOW
+            </SystemText>
+            {equippedShadow ? (
+              <>
+                <Sprite spriteKey={equippedShadow.spriteKey} size={48} />
+                <SystemText
+                  variant="caption"
+                  weight="medium"
+                  color={SYSTEM_COLORS.text1}
+                  numberOfLines={1}
+                  style={styles.equipLabel}
+                >
+                  {equippedShadow.title}
+                </SystemText>
+              </>
+            ) : (
+              <>
+                <MaterialCommunityIcons
+                  name="ghost-outline"
+                  size={24}
+                  color={SYSTEM_COLORS.text3}
+                />
+                <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                  None
+                </SystemText>
+              </>
+            )}
+          </Pressable>
+        </View>
 
-            return (
-              <Pressable
-                key={subject.id}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  router.push({
-                    pathname: "/subject/[subjectId]",
-                    params: { subjectId: subject.id },
-                  });
-                }}
-                style={({ pressed }) => [pressed && styles.pressedCard]}
+        {/* 3. ONE PRIORITY BANNER */}
+        <Banner
+          tone={banner.tone}
+          badge={banner.badge}
+          title={banner.title}
+          body={banner.body}
+          ctaLabel={banner.ctaLabel}
+          onPress={() => {
+            if (banner.tone === "gate_running") {
+              openActiveGate();
+              return;
+            }
+            if (banner.tone === "penalty") {
+              openGateSetup({
+                isPenaltyGate: true,
+                durationMinutes: banner.suggestedMinutes ?? 30,
+                sessionType: "revision",
+              });
+              return;
+            }
+            const targetMod = banner.moduleId
+              ? semester.modules.find((m) => m.id === banner.moduleId)
+              : undefined;
+            openGateSetup({
+              moduleId: banner.moduleId,
+              subject: targetMod?.name,
+              durationMinutes: banner.suggestedMinutes ?? 45,
+              sessionType: banner.tone === "red_gate" ? "revision" : "td",
+            });
+          }}
+        />
+
+        {/* 4. CORE STATS + allocation preview & confirm */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <SystemText variant="heading" weight="bold">
+              STATS
+            </SystemText>
+            <View style={styles.pointsBadge}>
+              <SystemText
+                variant="caption"
+                role="display"
+                weight="bold"
+                color={
+                  remainingPoints > 0 ? SYSTEM_COLORS.cyan : SYSTEM_COLORS.text2
+                }
+                tabular
               >
-                <AppCard accentColor={accentColor} style={styles.subjectCard}>
-                  <View style={styles.subjectCardHeader}>
-                    <View style={styles.subjectTitleGroup}>
-                      <Text numberOfLines={2} style={typography.subjectName}>
-                        {subject.name}
-                      </Text>
-                      <Text style={typography.body}>
-                        {subject.chapterCount} chapters, {subject.totalLessons} lessons
-                      </Text>
-                    </View>
-                    <SubjectBadge subjectName={subject.name} label={`Coef ${subject.coefficient}`} />
-                  </View>
+                {`${remainingPoints} UNSPENT`}
+              </SystemText>
+            </View>
+          </View>
 
-                  <View style={uiStyles.progressTrack}>
-                    <View
-                      style={[
-                        uiStyles.progressFill,
-                        {
-                          width: `${progress}%`,
-                          minWidth: progress > 0 ? 10 : 0,
-                          backgroundColor: accentColor,
-                        },
-                      ]}
+          <View style={styles.flatCard}>
+            {CORE_STAT_KEYS.map((stat, idx) => {
+              const value = save.player.stats[stat];
+              const statXpMod =
+                save.player.statXP[stat] % LEVEL_UP_REWARDS.statXpPerAutoPoint;
+              const staged = pendingStats[stat];
+
+              return (
+                <View
+                  key={stat}
+                  style={[
+                    styles.statRow,
+                    idx > 0 ? styles.rowDivider : null,
+                  ]}
+                >
+                  <View style={styles.statLeft}>
+                    <View style={styles.statTitleLine}>
+                      <SystemText
+                        variant="body"
+                        role="display"
+                        weight="bold"
+                        style={styles.statKey}
+                      >
+                        {STAT_META[stat].label}
+                      </SystemText>
+                      <SystemText
+                        variant="heading"
+                        weight="bold"
+                        color={SYSTEM_COLORS.text1}
+                        tabular
+                      >
+                        {String(value)}
+                      </SystemText>
+                      {staged > 0 ? (
+                        <SystemText
+                          variant="body"
+                          role="display"
+                          weight="bold"
+                          color={SYSTEM_COLORS.emerald}
+                          tabular
+                        >
+                          {`→ ${value + staged}`}
+                        </SystemText>
+                      ) : null}
+                    </View>
+                    <StatBar
+                      label={STAT_META[stat].hint}
+                      current={statXpMod}
+                      max={LEVEL_UP_REWARDS.statXpPerAutoPoint}
+                      tone={staged > 0 ? "emerald" : "azure"}
+                      height={5}
                     />
                   </View>
 
-                  <View style={styles.subjectMetaRow}>
-                    <Text style={typography.caption}>{formatProgress(progress)}% complete</Text>
-                    <Text style={typography.caption}>{subject.remainingLessons} lessons left</Text>
-                    <Text style={typography.caption}>{subject.resourceCount} resources</Text>
-                  </View>
-                </AppCard>
-              </Pressable>
-            );
-          })}
+                  {unspentAvailable > 0 ? (
+                    <View style={styles.stepper}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove point from ${stat}`}
+                        disabled={staged <= 0}
+                        onPress={() => adjustPending(stat, -1)}
+                        style={[
+                          styles.stepBtn,
+                          staged <= 0 ? styles.stepBtnDisabled : null,
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name="minus"
+                          size={18}
+                          color={staged > 0 ? SYSTEM_COLORS.text1 : SYSTEM_COLORS.text3}
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add point to ${stat}`}
+                        disabled={remainingPoints <= 0}
+                        onPress={() => adjustPending(stat, 1)}
+                        style={[
+                          styles.stepBtn,
+                          remainingPoints > 0 ? styles.stepBtnActive : styles.stepBtnDisabled,
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name="plus"
+                          size={18}
+                          color={
+                            remainingPoints > 0 ? SYSTEM_COLORS.cyan : SYSTEM_COLORS.text3
+                          }
+                        />
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {allocError ? (
+              <View style={styles.errorLine}>
+                <SystemText variant="caption" color={SYSTEM_COLORS.crimson}>
+                  {allocError}
+                </SystemText>
+              </View>
+            ) : null}
+
+            {totalPending > 0 ? (
+              <View style={styles.allocActions}>
+                <SystemButton
+                  label="Reset"
+                  variant="secondary"
+                  onPress={() => {
+                    setPendingStats(createEmptyPending());
+                    setAllocError(null);
+                  }}
+                  style={styles.flexBtn}
+                />
+                <SystemButton
+                  label={`Confirm (+${totalPending})`}
+                  variant="primary"
+                  onPress={() => setConfirmOpen(true)}
+                  style={styles.flexBtn}
+                />
+              </View>
+            ) : null}
+          </View>
         </View>
-      </View>
-    </AppScreen>
+
+        {/* 5. S1 MODULES GRID */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <SystemText variant="heading" weight="bold">
+              S1 MODULES
+            </SystemText>
+            {!semester.verified ? (
+              <View style={styles.seedFlag}>
+                <MaterialCommunityIcons
+                  name="alert-outline"
+                  size={12}
+                  color={SYSTEM_COLORS.text2}
+                />
+                <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+                  Unverified seed
+                </SystemText>
+              </View>
+            ) : null}
+          </View>
+
+          {semester.modules.length === 0 ? (
+            <StateView
+              mode="empty"
+              title="No S1 modules configured"
+              message="Add your semester modules in SPACE or confirm them with the Architect."
+              actionLabel="Open SPACE"
+              onAction={() => router.push("/(tabs)/space" as Href)}
+            />
+          ) : (
+            <View style={styles.moduleGrid}>
+              {semester.modules.map((mod) => {
+                const mins = weeklyMinutesByModule[mod.id] ?? 0;
+                const avg = computeModuleCurrentAverage(mod);
+                return (
+                  <View
+                    key={mod.id}
+                    style={[
+                      styles.moduleCell,
+                      singleColumnModules ? styles.moduleCellFull : styles.moduleCellHalf,
+                    ]}
+                  >
+                    <View style={styles.moduleTop}>
+                      <SystemText
+                        variant="caption"
+                        role="display"
+                        weight="bold"
+                        color={SYSTEM_COLORS.cyan}
+                      >
+                        {mod.secondary ? `${mod.primary}/${mod.secondary}` : mod.primary}
+                      </SystemText>
+                      <SystemText
+                        variant="caption"
+                        role="display"
+                        weight="semibold"
+                        color={SYSTEM_COLORS.text2}
+                        tabular
+                      >
+                        {`${mins}m wk`}
+                      </SystemText>
+                    </View>
+                    <SystemText
+                      variant="body"
+                      role="display"
+                      weight="bold"
+                      numberOfLines={2}
+                    >
+                      {mod.name}
+                    </SystemText>
+                    <SystemText
+                      variant="caption"
+                      color={SYSTEM_COLORS.text2}
+                      tabular
+                    >
+                      {avg !== null ? `Avg ${avg}/20` : "no grades"}
+                    </SystemText>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
+        {/* 6. QUICK LAUNCH */}
+        <View style={styles.section}>
+          <SystemText variant="heading" weight="bold">
+            QUICK LAUNCH
+          </SystemText>
+          <View style={styles.quickGrid}>
+            <SystemButton
+              label="Enter gate"
+              icon="door-open"
+              variant="primary"
+              onPress={() => (save.activeGate ? openActiveGate() : openGateSetup())}
+              style={styles.quickBtn}
+            />
+            <SystemButton
+              label="Log study"
+              icon="notebook-edit-outline"
+              variant="secondary"
+              onPress={() => router.push("/(tabs)/quests?section=log" as Href)}
+              style={styles.quickBtn}
+            />
+            <SystemButton
+              label="Add file"
+              icon="file-plus-outline"
+              variant="secondary"
+              onPress={() => router.push("/(tabs)/space" as Href)}
+              style={styles.quickBtn}
+            />
+            <SystemButton
+              label="Ask Architect"
+              icon="creation"
+              variant="secondary"
+              onPress={() => router.push("/(tabs)/architect" as Href)}
+              style={styles.quickBtn}
+            />
+          </View>
+        </View>
+      </ScrollView>
+
+      <ConfirmSheet
+        visible={confirmOpen}
+        title="Allocate stat points"
+        message="Confirm permanent allocation of unspent stat points."
+        diffRows={diffRows}
+        confirmLabel="Confirm"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmAllocation}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: {
-    gap: spacing.lg,
-  },
-  loadingState: {
+  screen: {
     flex: 1,
+    backgroundColor: SYSTEM_COLORS.void,
+  },
+  centeredPad: {
+    flex: 1,
+    justifyContent: "center",
+    padding: SYSTEM_SPACING.md,
+  },
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    padding: SYSTEM_SPACING.md,
+    gap: SYSTEM_SPACING.md,
+    paddingBottom: SYSTEM_SPACING.xl,
+  },
+  headerTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SYSTEM_SPACING.sm,
+  },
+  rankBlock: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SYSTEM_SPACING.sm,
+    flexWrap: "wrap",
+  },
+  rankBadge: {
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.cyan,
+    backgroundColor: SYSTEM_COLORS.abyss,
+    paddingHorizontal: SYSTEM_SPACING.sm,
+    paddingVertical: 2,
+  },
+  headerRightCol: {
+    alignItems: "flex-end",
+    gap: 4,
+  },
+  offlineChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  goldPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  xpBar: {
+    marginTop: SYSTEM_SPACING.sm + 4,
+  },
+  heroStage: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SYSTEM_SPACING.sm,
+    paddingVertical: SYSTEM_SPACING.sm,
+  },
+  heroCenter: {
     alignItems: "center",
     justifyContent: "center",
   },
-  heroHeader: {
-    gap: spacing.sm,
-  },
-  eyebrow: {
-    color: premiumColors.indigo,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1,
-  },
-  heroCard: {
-    gap: spacing.lg,
-  },
-  topCardsRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  topCard: {
+  equipBox: {
     flex: 1,
-    gap: spacing.sm,
-  },
-  streakCard: {
+    minHeight: 112,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.azure,
+    backgroundColor: SYSTEM_COLORS.abyss,
+    padding: SYSTEM_SPACING.sm,
+    alignItems: "center",
     justifyContent: "space-between",
+    gap: 4,
   },
-  topCardHeader: {
+  shadowEquipBorder: {
+    borderColor: SYSTEM_COLORS.violet,
+    backgroundColor: SYSTEM_COLORS.violetDim,
+  },
+  equipLabel: {
+    textAlign: "center",
+  },
+  section: {
+    gap: SYSTEM_SPACING.sm,
+  },
+  sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xs,
+    justifyContent: "space-between",
+    gap: SYSTEM_SPACING.sm,
   },
-  topCardLabel: {
-    color: premiumColors.label,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
+  pointsBadge: {
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    backgroundColor: SYSTEM_COLORS.abyss,
+    paddingHorizontal: SYSTEM_SPACING.sm,
+    paddingVertical: 2,
   },
-  topCardValue: {
-    color: premiumColors.text,
-    fontSize: 18,
-    fontWeight: "800",
-    fontFamily: "sans-serif-medium",
-    lineHeight: 26,
+  seedFlag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    paddingHorizontal: SYSTEM_SPACING.sm,
+    paddingVertical: 2,
   },
-  streakValue: {
-    color: premiumColors.text,
-    fontSize: 22,
-    fontWeight: "800",
-    fontFamily: "sans-serif-medium",
-    lineHeight: 30,
+  flatCard: {
+    backgroundColor: SYSTEM_COLORS.abyss,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
   },
   statRow: {
     flexDirection: "row",
-    gap: spacing.sm,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: SYSTEM_SPACING.sm + 4,
+    paddingVertical: SYSTEM_SPACING.sm + 2,
+    gap: SYSTEM_SPACING.sm,
   },
-  actionRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
+  rowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: SYSTEM_COLORS.divider,
   },
-  flexButton: {
+  statLeft: {
     flex: 1,
+    gap: 4,
   },
-  stackColumn: {
-    flexDirection: "column",
-  },
-  focusPanel: {
-    backgroundColor: premiumColors.surfaceMuted,
-    borderRadius: 16,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  quoteCard: {
-    backgroundColor: "rgba(74, 108, 247, 0.14)",
-    borderWidth: 1,
-    borderColor: premiumColors.border,
-    borderRadius: 16,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  quoteHeader: {
+  statTitleLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xs,
+    gap: SYSTEM_SPACING.sm,
   },
-  quoteLabel: {
-    color: premiumColors.indigo,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.4,
+  statKey: {
+    width: 36,
+    color: SYSTEM_COLORS.cyan,
   },
-  quoteText: {
-    color: premiumColors.text,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 24,
-  },
-  focusHeader: {
+  stepper: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    gap: 6,
   },
-  focusSubject: {
+  stepBtn: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    backgroundColor: SYSTEM_COLORS.void,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepBtnActive: {
+    borderColor: SYSTEM_COLORS.cyan,
+    backgroundColor: SYSTEM_COLORS.cyanDim,
+  },
+  stepBtnDisabled: {
+    opacity: 0.45,
+  },
+  errorLine: {
+    paddingHorizontal: SYSTEM_SPACING.sm + 4,
+    paddingBottom: SYSTEM_SPACING.sm,
+  },
+  allocActions: {
+    flexDirection: "row",
+    gap: SYSTEM_SPACING.sm,
+    padding: SYSTEM_SPACING.sm + 4,
+    borderTopWidth: 1,
+    borderTopColor: SYSTEM_COLORS.divider,
+  },
+  flexBtn: {
     flex: 1,
-    color: premiumColors.text,
-    fontSize: 20,
-    fontFamily: "sans-serif-medium",
-    fontWeight: "800",
   },
-  planningProgressHeader: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: spacing.sm,
-  },
-  planningProgressValue: {
-    color: premiumColors.text,
-    fontSize: 28,
-    fontWeight: "800",
-    fontFamily: "sans-serif-medium",
-  },
-  planningHelper: {
-    fontWeight: "700",
-  },
-  arabicText: {
-    textAlign: "right",
-    writingDirection: "rtl",
-  },
-  sectionBlock: {
-    gap: spacing.md,
-  },
-  sectionHeadingRow: {
-    gap: spacing.sm,
-  },
-  subjectCard: {
-    width: "100%",
-  },
-  subjectCardHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  subjectTitleGroup: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  subjectMetaRow: {
+  moduleGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: SYSTEM_SPACING.sm,
   },
-  pressedCard: {
-    opacity: 0.97,
-    transform: [{ translateY: 1 }],
+  moduleCell: {
+    backgroundColor: SYSTEM_COLORS.abyss,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    padding: SYSTEM_SPACING.sm + 4,
+    gap: 6,
+  },
+  moduleCellHalf: {
+    width: "48.6%",
+  },
+  moduleCellFull: {
+    width: "100%",
+  },
+  moduleTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 4,
+  },
+  quickGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: SYSTEM_SPACING.sm,
+  },
+  quickBtn: {
+    flexGrow: 1,
+    minWidth: "46%",
   },
 });

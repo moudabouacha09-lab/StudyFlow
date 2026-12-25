@@ -24,7 +24,7 @@ export const preloadSystemSound = async () => {
   loadingPromise = (async () => {
     try {
       await setAudioModeAsync({
-        playsInSilentMode: true,
+        playsInSilentMode: false,
         allowsRecording: false,
         shouldPlayInBackground: false,
         interruptionMode: "duckOthers",

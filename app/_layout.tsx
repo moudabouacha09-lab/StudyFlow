@@ -1,37 +1,40 @@
 import "@/global.css";
+import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
+import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Platform, Text, TextInput } from "react-native";
-import { useFonts } from "expo-font";
-import * as SplashScreen from "expo-splash-screen";
-import "@/lib/_core/nativewind-pressable";
-import { ThemeProvider } from "@/lib/theme-provider";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import {
+  initialWindowMetrics,
   SafeAreaFrameContext,
   SafeAreaInsetsContext,
   SafeAreaProvider,
-  initialWindowMetrics,
+  type EdgeInsets,
+  type Metrics,
+  type Rect,
 } from "react-native-safe-area-context";
-import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
-import { StudyDataProvider } from "@/app/context/study-data-context";
-import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
-import { preloadSystemSound } from "@/lib/use-system-sound";
-import { Fonts } from "@/constants/theme";
-import { PlanningProvider } from "@/app/context/planning-context";
-import { HunterProvider } from "@/app/context/hunter-context";
-import { AriseOverlay } from "@/components/hunter/arise-overlay";
-import { FullScreenVideo } from "@/components/hunter/full-screen-video";
-import { useHunter } from "@/app/context/hunter-context";
 
-// Video sources MUST be required at module level (outside component)
-// Inline require() causes silent failures on Android with expo-video
-const RED_GATE_VIDEO = require('@/assets/videos/red-gate-entrance.mov');
-const IGRIS_VIDEO = require('@/assets/videos/igris-arise.mov');
-const GREED_VIDEO = require('@/assets/videos/Greed-arise.mp4');
-const BERU_VIDEO = require('@/assets/videos/Beru-arise.mp4');
-const BELLION_VIDEO = require('@/assets/videos/Bellion-arise.mp4');
+import { GateModalProvider } from "@/app/context/gate-modal-context";
+import { PlanningProvider } from "@/app/context/planning-context";
+import { StudyDataProvider } from "@/app/context/study-data-context";
+import { SystemArchitectProvider } from "@/app/context/system-architect-context";
+import { SystemConsoleSyncProvider } from "@/app/context/system-console-sync-context";
+import { SystemHunterProvider } from "@/app/context/system-hunter-context";
+import { SystemQuestsProvider } from "@/app/context/system-quests-context";
+import { SystemSettingsProvider } from "@/app/context/system-settings-context";
+import { SystemVaultProvider } from "@/app/context/system-vault-context";
+import { SystemVfxProvider } from "@/app/context/system-vfx-context";
+import {
+  MAX_FONT_SCALE,
+  SYSTEM_COLORS,
+  SYSTEM_FONTS,
+} from "@/constants/system-tokens";
+import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
+import "@/lib/_core/nativewind-pressable";
+import { ThemeProvider } from "@/lib/theme-provider";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -48,78 +51,39 @@ function applyGlobalTypography() {
   if (typographyApplied) {
     return;
   }
-
   typographyApplied = true;
 
-  const baseFontFamily = Fonts.sans;
   const TextComponent = Text as typeof Text & { defaultProps?: Record<string, unknown> };
-  const TextInputComponent = TextInput as typeof TextInput & { defaultProps?: Record<string, unknown> };
+  const TextInputComponent = TextInput as typeof TextInput & {
+    defaultProps?: Record<string, unknown>;
+  };
 
   TextComponent.defaultProps = {
     ...TextComponent.defaultProps,
-    maxFontSizeMultiplier: 1.12,
-    style: [{ fontFamily: baseFontFamily, letterSpacing: 0.1 }, TextComponent.defaultProps?.style],
+    maxFontSizeMultiplier: MAX_FONT_SCALE,
+    style: [{ fontFamily: SYSTEM_FONTS.bodyRegular }, TextComponent.defaultProps?.style],
   };
 
   TextInputComponent.defaultProps = {
     ...TextInputComponent.defaultProps,
-    maxFontSizeMultiplier: 1.08,
-    style: [{ fontFamily: baseFontFamily, letterSpacing: 0.1 }, TextInputComponent.defaultProps?.style],
+    maxFontSizeMultiplier: MAX_FONT_SCALE,
+    style: [{ fontFamily: SYSTEM_FONTS.bodyRegular }, TextInputComponent.defaultProps?.style],
   };
 }
 
-function RootOverlays() {
-  const {
-    ariseOverlay,
-    dismissAriseOverlay,
-    redGateVideoVisible,
-    onRedGateVideoFinish,
-    shadowVideoVisible,
-    onShadowVideoFinish,
-  } = useHunter();
-
-  return (
-    <>
-      {/* Layer 1: Red Gate Video (highest z-order) */}
-      <FullScreenVideo
-        visible={redGateVideoVisible}
-        source={RED_GATE_VIDEO}
-        onFinish={onRedGateVideoFinish}
-      />
-
-      {shadowVideoVisible ? (
-        <FullScreenVideo
-          visible
-          source={
-            shadowVideoVisible === "igris"
-              ? IGRIS_VIDEO
-              : shadowVideoVisible === "greed"
-                ? GREED_VIDEO
-                : shadowVideoVisible === "beru"
-                  ? BERU_VIDEO
-                  : shadowVideoVisible === "bellion"
-                    ? BELLION_VIDEO
-                    : IGRIS_VIDEO
-          }
-          onFinish={onShadowVideoFinish}
-        />
-      ) : null}
-
-      {/* Layer 3: ARISE Animation */}
-      <AriseOverlay
-        visible={ariseOverlay.visible}
-        shadow={ariseOverlay.shadow}
-        onDismiss={dismissAriseOverlay}
-      />
-    </>
-  );
-}
-
-import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    Orbitron: require("../assets/fonts/Orbitron-VariableFont_wght.ttf"),
+    [SYSTEM_FONTS.displayRegular]: require("../assets/fonts/ChakraPetch-Regular.ttf"),
+    [SYSTEM_FONTS.displayMedium]: require("../assets/fonts/ChakraPetch-Medium.ttf"),
+    [SYSTEM_FONTS.displaySemiBold]: require("../assets/fonts/ChakraPetch-SemiBold.ttf"),
+    [SYSTEM_FONTS.displayBold]: require("../assets/fonts/ChakraPetch-Bold.ttf"),
+    [SYSTEM_FONTS.bodyRegular]: require("../assets/fonts/IBMPlexSans-Regular.ttf"),
+    [SYSTEM_FONTS.bodyMedium]: require("../assets/fonts/IBMPlexSans-Medium.ttf"),
+    [SYSTEM_FONTS.bodySemiBold]: require("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+    [SYSTEM_FONTS.bodyBold]: require("../assets/fonts/IBMPlexSans-Bold.ttf"),
+    [SYSTEM_FONTS.arabicRegular]: require("../assets/fonts/Cairo-Regular.ttf"),
+    [SYSTEM_FONTS.arabicSemiBold]: require("../assets/fonts/Cairo-SemiBold.ttf"),
+    [SYSTEM_FONTS.arabicBold]: require("../assets/fonts/Cairo-Bold.ttf"),
     ...MaterialIcons.font,
     ...MaterialCommunityIcons.font,
   });
@@ -136,7 +100,6 @@ export default function RootLayout() {
       initManusRuntime();
       applyGlobalTypography();
     } catch {}
-    void preloadSystemSound();
   }, []);
 
   useEffect(() => {
@@ -145,7 +108,6 @@ export default function RootLayout() {
     }
 
     let isMounted = true;
-
     const finishStartup = async () => {
       try {
         await SplashScreen.hideAsync();
@@ -159,7 +121,6 @@ export default function RootLayout() {
     };
 
     void finishStartup();
-
     return () => {
       isMounted = false;
     };
@@ -174,7 +135,6 @@ export default function RootLayout() {
     if (Platform.OS !== "web") {
       return;
     }
-
     const unsubscribe = subscribeSafeAreaInsets(handleSafeAreaUpdate);
     return () => unsubscribe();
   }, [handleSafeAreaUpdate]);
@@ -185,29 +145,48 @@ export default function RootLayout() {
       ...metrics,
       insets: {
         ...metrics.insets,
-        top: Math.max(metrics.insets.top, 16),
-        bottom: Math.max(metrics.insets.bottom, 12),
+        top: Math.max(metrics.insets.top, 0),
+        bottom: Math.max(metrics.insets.bottom, 0),
       },
     };
   }, [initialInsets, initialFrame]);
 
   const content = (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <StudyDataProvider>
-        <PlanningProvider>
-          <HunterProvider>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="setup" />
-              <Stack.Screen name="oauth/callback" />
-              <Stack.Screen name="resource-viewer" />
-              <Stack.Screen name="subject/[subjectId]" />
-            </Stack>
-            <StatusBar style="light" />
-            <RootOverlays />
-          </HunterProvider>
-        </PlanningProvider>
-      </StudyDataProvider>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: SYSTEM_COLORS.void }}>
+      <SystemSettingsProvider>
+        <SystemVfxProvider>
+          <SystemHunterProvider>
+            <SystemQuestsProvider>
+              <SystemVaultProvider>
+                <SystemArchitectProvider>
+                  <SystemConsoleSyncProvider>
+                    <GateModalProvider>
+                      <StudyDataProvider>
+                        <PlanningProvider>
+                          <Stack
+                            screenOptions={{
+                              headerShown: false,
+                              contentStyle: { backgroundColor: SYSTEM_COLORS.void },
+                            }}
+                          >
+                            <Stack.Screen name="(tabs)" />
+                            <Stack.Screen name="dev/gallery" />
+                            <Stack.Screen name="setup" />
+                            <Stack.Screen name="oauth/callback" />
+                            <Stack.Screen name="resource-viewer" />
+                            <Stack.Screen name="subject/[subjectId]" />
+                          </Stack>
+                          <StatusBar style="light" backgroundColor={SYSTEM_COLORS.void} />
+                        </PlanningProvider>
+                      </StudyDataProvider>
+                    </GateModalProvider>
+                  </SystemConsoleSyncProvider>
+                </SystemArchitectProvider>
+              </SystemVaultProvider>
+            </SystemQuestsProvider>
+          </SystemHunterProvider>
+        </SystemVfxProvider>
+      </SystemSettingsProvider>
     </GestureHandlerRootView>
   );
 

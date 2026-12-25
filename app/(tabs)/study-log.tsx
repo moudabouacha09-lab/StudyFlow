@@ -157,7 +157,7 @@ export default function StudyLogScreen() {
       <View style={styles.page}>
         <AppSectionHeader
           title="Study Log"
-          subtitle="Choose the subject and lesson you studied, then StudyFlow updates progress instantly with simple offline logic."
+          subtitle="Choose the subject and lesson you studied, then THE SYSTEM -by the Architect- updates progress instantly with simple offline logic."
         />
 
         <AppCard>

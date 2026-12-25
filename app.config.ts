@@ -28,7 +28,7 @@ const schemeFromBundleId = `manus${timestamp}`;
 
 const env = {
   // App branding - update these values directly (do not use env vars)
-  appName: "StudyFlow AI",
+  appName: "THE SYSTEM -by the Architect-",
   appSlug: "study-progress-ai-app",
   // S3 URL of the app logo - set this to the URL returned by generate_image when creating custom logo
   // Leave empty to use the default icon from assets/images/icon.png
@@ -56,7 +56,7 @@ const config: ExpoConfig = {
   },
   android: {
     adaptiveIcon: {
-      backgroundColor: "#080d1f",
+      backgroundColor: "#03060E",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -85,6 +85,7 @@ const config: ExpoConfig = {
     favicon: "./assets/images/favicon.png",
   },
   assetBundlePatterns: [
+    "assets/sprites/*",
     "assets/videos/*",
     "assets/sounds/*",
     "assets/fonts/*",
@@ -93,6 +94,12 @@ const config: ExpoConfig = {
   plugins: [
     "expo-router",
     "expo-font",
+    [
+      "expo-notifications",
+      {
+        color: "#00E5FF",
+      },
+    ],
     [
       "expo-audio",
       {
@@ -112,9 +119,9 @@ const config: ExpoConfig = {
         image: "./assets/images/splash-icon.png",
         imageWidth: 200,
         resizeMode: "contain",
-        backgroundColor: "#080d1f",
+        backgroundColor: "#03060E",
         dark: {
-          backgroundColor: "#080d1f",
+          backgroundColor: "#03060E",
         },
       },
     ],

@@ -24,7 +24,7 @@ export default function Step4Complete() {
             <Text className="text-5xl">Done</Text>
             <Text className="text-3xl font-bold text-foreground text-center">Workspace ready</Text>
             <Text className="text-base text-muted text-center">
-              StudyFlow finished saving your subjects, lessons, coach logic, and analytics base on this device.
+              THE SYSTEM -by the Architect- finished saving your subjects, lessons, coach logic, and analytics base on this device.
             </Text>
           </View>
 
@@ -67,7 +67,7 @@ export default function Step4Complete() {
               })}
               className="rounded-2xl p-4 items-center"
             >
-              <Text className="font-semibold text-background text-base">Open StudyFlow</Text>
+              <Text className="font-semibold text-background text-base">Open THE SYSTEM -by the Architect-</Text>
             </Pressable>
 
             <Text className="text-xs text-muted text-center">

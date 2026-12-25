@@ -10,6 +10,7 @@ import { AppScreen } from "@/components/app-screen";
 import { AppButton, AppCard, AppSectionHeader, StatTile, SubjectBadge, getSubjectCardAccent } from "@/components/premium-ui";
 import { premiumColors, spacing, typography } from "@/constants/premium-ui";
 import { TouchableOpacity } from "react-native";
+import { exportAllStudyFiles } from "@/lib/offline/file-storage";
 
 const HUNTER_RESET_TEXT = {
   sectionTitle: "\u2699\ufe0f Hunter System Controls",
@@ -48,6 +49,37 @@ export default function SettingsScreen() {
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [resettingSubjectId, setResettingSubjectId] = useState<string | null>(null);
   const [isResettingLogs, setIsResettingLogs] = useState(false);
+  const [isExportingFiles, setIsExportingFiles] = useState(false);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
+
+  const handleExportAllFiles = async () => {
+    try {
+      setIsExportingFiles(true);
+      setExportProgress("Scanning StudyFlow files...");
+      setSettingsMessage(null);
+      const result = await exportAllStudyFiles((current, total) => {
+        setExportProgress(`Exporting ${current} / ${total}...`);
+      });
+      if (result.cancelled) {
+        setSettingsMessage("Export cancelled.");
+      } else if (result.total === 0) {
+        setSettingsMessage("No study files found in StudyFlow storage.");
+      } else {
+        setSettingsMessage(
+          `Exported ${result.exported} of ${result.total} study files${result.failed > 0 ? ` (${result.failed} failed)` : ""}.`,
+        );
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (exportError) {
+      setSettingsMessage(
+        exportError instanceof Error ? exportError.message : "Could not export study files.",
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setIsExportingFiles(false);
+      setExportProgress(null);
+    }
+  };
   const [hunterResetAction, setHunterResetAction] = useState<"daily" | "trophies" | "full" | null>(null);
   const stackCards = width < 390;
 
@@ -206,6 +238,16 @@ export default function SettingsScreen() {
           </View>
 
           <View style={styles.settingsActions}>
+            <AppButton
+              label={isExportingFiles ? (exportProgress ?? "Exporting...") : "Export All Study Files"}
+              variant="secondary"
+              disabled={isExportingFiles}
+              icon={<MaterialCommunityIcons name="folder-download-outline" size={20} color="#FFFFFF" />}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                void handleExportAllFiles();
+              }}
+            />
             <AppButton
               label="Add Another Subject"
               onPress={() => {

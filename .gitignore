@@ -15,6 +15,7 @@ android/build/
 .expo/
 .expo-shared/
 dist/
+console/dist/
 web-build/
 expo-env.d.ts
 .metro-health-check*

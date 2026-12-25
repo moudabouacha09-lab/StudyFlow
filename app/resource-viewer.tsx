@@ -28,7 +28,10 @@ import {
 } from "expo-audio";
 import { VideoView, useVideoPlayer } from "expo-video";
 
+import * as FileSystemLegacy from "expo-file-system/legacy";
 import { premiumColors, spacing } from "@/constants/premium-ui";
+import { SYSTEM_COLORS, SYSTEM_FONTS } from "@/constants/system-tokens";
+import { VAULT_BALANCE } from "@/lib/balance";
 import { formatMediaTime } from "@/lib/study-resources";
 
 function parseImageUris(rawUris?: string | string[], rawUri?: string | string[]) {
@@ -234,6 +237,39 @@ export default function ResourceViewerScreen() {
   const [videoState, setVideoState] = useState({ currentTime: 0, duration: 0, playing: false });
   const [isAnyImageZoomed, setIsAnyImageZoomed] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [textContent, setTextContent] = useState<string | null>(null);
+  const [textTruncated, setTextTruncated] = useState(false);
+  const [textError, setTextError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if ((viewerType !== "text" && viewerType !== "markdown") || !uri) {
+      return;
+    }
+    let mounted = true;
+    setTextContent(null);
+    setTextError(null);
+    setTextTruncated(false);
+    void (async () => {
+      try {
+        const raw = await FileSystemLegacy.readAsStringAsync(uri, {
+          encoding: FileSystemLegacy.EncodingType.UTF8,
+        });
+        if (!mounted) return;
+        if (raw.length > VAULT_BALANCE.maxInAppTextPreviewBytes) {
+          setTextContent(raw.slice(0, VAULT_BALANCE.maxInAppTextPreviewBytes));
+          setTextTruncated(true);
+        } else {
+          setTextContent(raw);
+        }
+      } catch (err) {
+        if (!mounted) return;
+        setTextError(err instanceof Error ? err.message : "Unable to read text file.");
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [uri, viewerType]);
 
   useEffect(() => {
     if (viewerType !== "image") {
@@ -332,7 +368,72 @@ export default function ResourceViewerScreen() {
           {title ? <Text numberOfLines={1} style={styles.title}>{title}</Text> : null}
         </View>
 
-        {viewerType === "audio" && uri ? (
+        {viewerType === "text" || viewerType === "markdown" ? (
+          <ScrollView
+            style={styles.textViewer}
+            contentContainerStyle={styles.textViewerContent}
+          >
+            {textError ? (
+              <Text style={styles.emptyText}>{textError}</Text>
+            ) : textContent === null ? (
+              <Text style={styles.mediaCaption}>Loading file...</Text>
+            ) : viewerType === "markdown" ? (
+              <View style={styles.markdownBody}>
+                {textContent.split(/\r?\n/).map((line, idx) => {
+                  if (line.startsWith("# ")) {
+                    return (
+                      <Text key={idx} style={styles.mdH1}>
+                        {line.slice(2)}
+                      </Text>
+                    );
+                  }
+                  if (line.startsWith("## ")) {
+                    return (
+                      <Text key={idx} style={styles.mdH2}>
+                        {line.slice(3)}
+                      </Text>
+                    );
+                  }
+                  if (line.startsWith("- ") || line.startsWith("* ")) {
+                    return (
+                      <Text key={idx} style={styles.mdBullet}>
+                        {`• ${line.slice(2)}`}
+                      </Text>
+                    );
+                  }
+                  if (line.startsWith("```")) {
+                    return (
+                      <Text key={idx} style={styles.mdFence}>
+                        {"────────"}
+                      </Text>
+                    );
+                  }
+                  return (
+                    <Text key={idx} style={styles.mdBody}>
+                      {line}
+                    </Text>
+                  );
+                })}
+                {textTruncated ? (
+                  <Text style={styles.mdTruncated}>
+                    Preview truncated at 512 KB for low memory usage.
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <View style={styles.markdownBody}>
+                <Text selectable style={styles.plainTextBody}>
+                  {textContent}
+                </Text>
+                {textTruncated ? (
+                  <Text style={styles.mdTruncated}>
+                    Preview truncated at 512 KB for low memory usage.
+                  </Text>
+                ) : null}
+              </View>
+            )}
+          </ScrollView>
+        ) : viewerType === "audio" && uri ? (
           <View style={styles.mediaPage}>
             <View style={styles.audioCard}>
               <MaterialCommunityIcons name="music-circle-outline" size={64} color="#FFFFFF" />
@@ -672,5 +773,62 @@ const styles = StyleSheet.create({
     color: premiumColors.surface,
     fontSize: 14,
     fontWeight: "600",
+  },
+  textViewer: {
+    flex: 1,
+    backgroundColor: SYSTEM_COLORS.void,
+  },
+  textViewerContent: {
+    paddingTop: 88,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xl,
+  },
+  markdownBody: {
+    backgroundColor: SYSTEM_COLORS.abyss,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    padding: spacing.md,
+    gap: 6,
+  },
+  mdH1: {
+    color: SYSTEM_COLORS.cyan,
+    fontFamily: SYSTEM_FONTS.displayBold,
+    fontSize: 22,
+    marginTop: 8,
+  },
+  mdH2: {
+    color: SYSTEM_COLORS.text1,
+    fontFamily: SYSTEM_FONTS.displaySemiBold,
+    fontSize: 18,
+    marginTop: 6,
+  },
+  mdBullet: {
+    color: SYSTEM_COLORS.text1,
+    fontFamily: SYSTEM_FONTS.bodyRegular,
+    fontSize: 15,
+    paddingLeft: 8,
+    lineHeight: 22,
+  },
+  mdFence: {
+    color: SYSTEM_COLORS.text3,
+    fontSize: 12,
+  },
+  mdBody: {
+    color: SYSTEM_COLORS.text1,
+    fontFamily: SYSTEM_FONTS.bodyRegular,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  plainTextBody: {
+    color: SYSTEM_COLORS.text1,
+    fontFamily: SYSTEM_FONTS.bodyRegular,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  mdTruncated: {
+    color: SYSTEM_COLORS.gold,
+    fontFamily: SYSTEM_FONTS.bodyMedium,
+    fontSize: 13,
+    marginTop: 8,
   },
 });
