@@ -33,6 +33,7 @@ import {
   validateLedgerEntry,
   type LedgerEntry,
 } from "./ledger";
+import { DAY1_ACHIEVEMENT_IDS } from "./day1-loadout";
 
 export const CURRENT_SAVE_SCHEMA_VERSION = 2 as const;
 
@@ -295,7 +296,7 @@ export function createDefaultSystemSaveV2(nowMs: number = Date.now()): SystemSav
       totalBossesDefeated: 0,
       totalMissionsCompleted: 0,
       bossTrophies: [],
-      achievements: [],
+      achievements: [...DAY1_ACHIEVEMENT_IDS],
       tankPenaltySkipUsedAt: null,
       shadowArmorSkipUsedAt: null,
       consistencyProtectionUsedAt: [],
