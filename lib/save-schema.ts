@@ -257,7 +257,7 @@ export function parseTimestampMs(value: unknown): number | null {
 export function createDefaultSystemSaveV2(nowMs: number = Date.now()): SystemSaveV2 {
   const safeNow =
     Number.isFinite(nowMs) && nowMs >= 0 ? Math.floor(nowMs) : Date.now();
-  const levelState = computeLevelState(0);
+  const levelState = computeLevelState(780); // Day 1 seed: first-week revision
 
   return {
     schemaVersion: CURRENT_SAVE_SCHEMA_VERSION,
@@ -265,12 +265,12 @@ export function createDefaultSystemSaveV2(nowMs: number = Date.now()): SystemSav
     updatedAt: safeNow,
     migratedFromV1At: null,
     player: {
-      totalXP: 0,
+      totalXP: 780,
       level: levelState.level,
       rank: levelState.rank,
-      gold: 0,
-      stats: createZeroCoreStats(),
-      statXP: createZeroCoreStats(),
+      gold: 350,
+      stats: { INT: 7, WIS: 3, VIT: 0, AGI: 0, PER: 2 },
+      statXP: { INT: 600, WIS: 100, VIT: 0, AGI: 0, PER: 80 },
       unspentStatPoints: 0,
       streak: 0,
       bestStreak: 0,
@@ -280,14 +280,14 @@ export function createDefaultSystemSaveV2(nowMs: number = Date.now()): SystemSav
       xpBoostExpiresAt: null,
     },
     inventory: {
-      ownedEquipmentIds: [],
+      ownedEquipmentIds: ["wooden_sword"],
       ownedLegendaryIds: [],
-      arisenShadowIds: [],
-      shadowArisenAt: {},
-      equippedWeaponId: null,
+      arisenShadowIds: ["kasaka"],
+      shadowArisenAt: { kasaka: safeNow },
+      equippedWeaponId: "wooden_sword",
       equippedArmorId: null,
       equippedArtifactId: null,
-      equippedShadowId: null,
+      equippedShadowId: "kasaka",
       skills: createZeroSkillLevels(),
       skillPoints: 0,
       customRewards: [],
@@ -308,7 +308,10 @@ export function createDefaultSystemSaveV2(nowMs: number = Date.now()): SystemSav
     activeGate: null,
     pendingPenaltyQuest: null,
     recordedSessions: [],
-    ledger: [],
+    ledger: [
+      { id: "day1_seed_xp", currency: "xp", source: "manual_adjustment", amount: 780, time: safeNow, note: "Day 1 seed: first-week revision (Dec 20-24)" },
+      { id: "day1_seed_gold", currency: "gold", source: "manual_adjustment", amount: 350, time: safeNow, note: "Day 1 seed: first-week revision (Dec 20-24)" },
+    ],
     legacyMeta: null,
   };
 }
