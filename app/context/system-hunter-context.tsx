@@ -39,6 +39,11 @@ import {
 } from "@/lib/gate-notifications";
 import { migrateStorageFromV1 } from "@/lib/migration";
 import {
+  getLastSyncAt,
+  pullSave,
+  scheduleSupabasePush,
+} from "@/lib/supabase-sync";
+import {
   addCustomReward,
   allocateStatPoints,
   ariseShadow,
@@ -393,6 +398,7 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
         V2_SYSTEM_SAVE_STORAGE_KEY,
         JSON.stringify(saveRef.current),
       );
+      scheduleSupabasePush(saveRef.current);
     } catch {
       dirtyRef.current = true;
     }
@@ -411,6 +417,7 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
         V2_SYSTEM_SAVE_STORAGE_KEY,
         JSON.stringify(nextSave),
       );
+      scheduleSupabasePush(nextSave);
     } catch {
       dirtyRef.current = true;
     }
@@ -1509,6 +1516,34 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
     },
     [flushSaveImmediate],
   );
+
+  const autoPullDoneRef = useRef(false);
+  useEffect(() => {
+    if (status !== "ready" || !save || autoPullDoneRef.current) {
+      return;
+    }
+    autoPullDoneRef.current = true;
+    const localAtStart = save;
+    void (async () => {
+      try {
+        const lastSyncAt = await getLastSyncAt();
+        const remote = await pullSave();
+        if (
+          remote &&
+          remote.updatedAt > lastSyncAt &&
+          !dirtyRef.current &&
+          saveRef.current === localAtStart &&
+          JSON.stringify(remote.save) !== JSON.stringify(localAtStart)
+        ) {
+          await applyRestoredSaveAndSemester(remote.save, semesterRef.current);
+        }
+      } catch {
+        // No key / offline / no remote row yet: keep local save.
+      }
+    })();
+    // Run once when the save first becomes ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   const levelState = useMemo(
     () => (save ? computeLevelState(save.player.totalXP) : null),

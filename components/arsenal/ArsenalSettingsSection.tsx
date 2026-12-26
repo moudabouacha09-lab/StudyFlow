@@ -26,6 +26,14 @@ import {
 } from "@/lib/settings-model";
 import { playSystemFeedback } from "@/lib/system-feedback";
 import { createDefaultSystemSaveV2 } from "@/lib/save-schema";
+import {
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_SYNC_ID,
+  getSupabaseSyncConfig,
+  pullSave,
+  pushSave,
+  saveSupabaseSyncConfig,
+} from "@/lib/supabase-sync";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { ConsoleSyncPanel } from "./ConsoleSyncPanel";
 
@@ -77,7 +85,7 @@ type ArsenalSettingsSectionProps = {
 
 export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps) {
   const router = useRouter();
-  const { semester, applyRestoredSaveAndSemester } = useSystemHunter();
+  const { save, semester, applyRestoredSaveAndSemester } = useSystemHunter();
   const [confirmReset, setConfirmReset] = useState(false);
   const { settings, updateSettings, systemReduceMotion, triggerFeedback } =
     useSystemSettings();
@@ -96,6 +104,70 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
   const [fallbackInput, setFallbackInput] = useState("");
   const [modelInput, setModelInput] = useState(settings.architectModelId);
   const [savingKeys, setSavingKeys] = useState(false);
+  const [syncUrl, setSyncUrl] = useState(DEFAULT_SUPABASE_URL);
+  const [syncKeyInput, setSyncKeyInput] = useState("");
+  const [syncKeySet, setSyncKeySet] = useState(false);
+  const [syncId, setSyncId] = useState(DEFAULT_SYNC_ID);
+  const [syncStatus, setSyncStatus] = useState("Not synced yet this session.");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [confirmPull, setConfirmPull] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void getSupabaseSyncConfig().then((config) => {
+      if (active) {
+        setSyncUrl(config.url);
+        setSyncId(config.syncId);
+        setSyncKeySet(Boolean(config.anonKey));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistSyncConfig = async () => {
+    const existing = await getSupabaseSyncConfig();
+    const saved = await saveSupabaseSyncConfig({
+      url: syncUrl,
+      anonKey: syncKeyInput.trim() || existing.anonKey,
+      syncId,
+    });
+    setSyncKeySet(Boolean(saved.anonKey));
+    setSyncKeyInput("");
+    return saved;
+  };
+
+  const handleSyncAction = async (action: "save" | "push" | "pull") => {
+    setSyncBusy(true);
+    try {
+      const config = await persistSyncConfig();
+      if (action === "save") {
+        setSyncStatus("Supabase config saved.");
+        onNotice("Supabase sync config saved.");
+      } else if (action === "push") {
+        if (!save) throw new Error("No local save loaded yet.");
+        await pushSave(save, config);
+        setSyncStatus(`Pushed ${new Date().toLocaleTimeString()}.`);
+        onNotice("Save pushed to Supabase.");
+      } else {
+        const remote = await pullSave(config);
+        if (!remote) {
+          setSyncStatus("No remote save found for this Sync ID.");
+        } else {
+          await applyRestoredSaveAndSemester(remote.save, semester);
+          setSyncStatus(`Pulled ${new Date().toLocaleTimeString()}.`);
+          onNotice("Save pulled from Supabase.");
+        }
+      }
+      triggerFeedback("confirm");
+    } catch (error) {
+      setSyncStatus(error instanceof Error ? error.message : "Sync failed.");
+    } finally {
+      setSyncBusy(false);
+      setConfirmPull(false);
+    }
+  };
 
   useEffect(() => {
     setModelInput(settings.architectModelId);
@@ -611,6 +683,78 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
               router.push("/(tabs)/space?section=curriculum" as Href);
             }}
           />
+        </View>
+      </SystemWindow>
+
+      <SystemWindow tone="cyan" title="Supabase Sync">
+        <View style={styles.togglesList}>
+          <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+            {`Auto-push after changes, auto-pull on start if remote is newer. Anon/publishable key only — never service_role. Key: ${syncKeySet ? "set" : "not set"}`}
+          </SystemText>
+          <TextInput
+            value={syncUrl}
+            onChangeText={setSyncUrl}
+            placeholder={DEFAULT_SUPABASE_URL}
+            placeholderTextColor={SYSTEM_COLORS.text3}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={styles.input}
+          />
+          <TextInput
+            value={syncKeyInput}
+            onChangeText={setSyncKeyInput}
+            placeholder={syncKeySet ? "Anon key saved — paste to replace" : "Anon / publishable key"}
+            placeholderTextColor={SYSTEM_COLORS.text3}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={styles.input}
+          />
+          <TextInput
+            value={syncId}
+            onChangeText={setSyncId}
+            placeholder={DEFAULT_SYNC_ID}
+            placeholderTextColor={SYSTEM_COLORS.text3}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={styles.input}
+          />
+          <View style={styles.btnRow}>
+            <SystemButton
+              label="Save Config"
+              variant="secondary"
+              loading={syncBusy}
+              onPress={() => void handleSyncAction("save")}
+              style={styles.flexBtn}
+            />
+            <SystemButton
+              label="Push Now"
+              variant="primary"
+              loading={syncBusy}
+              disabled={!save}
+              onPress={() => void handleSyncAction("push")}
+              style={styles.flexBtn}
+            />
+            <SystemButton
+              label={confirmPull ? "Tap again: overwrite local" : "Pull Now"}
+              variant="secondary"
+              loading={syncBusy}
+              onPress={() => {
+                if (!confirmPull) {
+                  setConfirmPull(true);
+                  return;
+                }
+                void handleSyncAction("pull");
+              }}
+              style={styles.flexBtn}
+            />
+          </View>
+          <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+            {syncStatus}
+          </SystemText>
         </View>
       </SystemWindow>
 
