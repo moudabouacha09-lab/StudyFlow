@@ -76,6 +76,7 @@ export async function markNezuCommand(
   id: string,
   status: "applied" | "failed",
   result: string,
+  maxResultChars = 500,
 ): Promise<void> {
   const ctx = await commandHeaders();
   if (!ctx) {
@@ -88,7 +89,7 @@ export async function markNezuCommand(
       headers: { ...ctx.headers, Prefer: "return=minimal" },
       body: JSON.stringify({
         status,
-        result: result.slice(0, 500),
+        result: result.slice(0, Math.max(500, maxResultChars)),
         applied_at: new Date().toISOString(),
       }),
     },

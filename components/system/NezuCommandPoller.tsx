@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
+import * as FileSystemLegacy from "expo-file-system/legacy";
 
 import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemQuests } from "@/app/context/system-quests-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import { useSystemToast } from "@/app/context/system-toast-context";
+import { useSystemVault } from "@/app/context/system-vault-context";
+import type { VaultFileEntry } from "@/lib/vault-model";
 import {
   fetchPendingNezuCommands,
   markNezuCommand,
@@ -48,6 +51,28 @@ function num(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : NaN;
 }
 
+
+const EXPORT_BASE64_CAP = 8 * 1024 * 1024;
+function isImageFile(f: VaultFileEntry): boolean {
+  return f.mime.toLowerCase().startsWith("image/") || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name);
+}
+function matchFiles(files: VaultFileEntry[], cmd: Record<string, unknown>, imagesOnly: boolean): VaultFileEntry[] {
+  const moduleId = str(cmd.moduleId).toLowerCase();
+  const tokens = str(cmd.query).toLowerCase().split(/\s+/).filter(Boolean);
+  return files
+    .filter((f) => !imagesOnly || isImageFile(f))
+    .filter((f) => !moduleId || f.moduleId.toLowerCase() === moduleId)
+    .filter((f) => {
+      if (!tokens.length) return true;
+      const hay = `${f.name} ${f.path} ${f.moduleId} ${f.category} ${f.tags.join(" ")}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+function fileMeta(f: VaultFileEntry) {
+  return { id: f.id, name: f.name, path: f.path, moduleId: f.moduleId, category: f.category, mime: f.mime, size: f.bytes, tags: f.tags, updatedAt: f.updatedAt };
+}
+
 /**
  * Polls Supabase system_commands on start and every 60s while active,
  * applies Nezu's commands, and reports status back. Renders nothing.
@@ -57,9 +82,10 @@ export function NezuCommandPoller() {
   const quests = useSystemQuests();
   const { updateSettings } = useSystemSettings();
   const { showToast } = useSystemToast();
+  const vault = useSystemVault();
 
-  const ctxRef = useRef({ hunter, quests, updateSettings, showToast });
-  ctxRef.current = { hunter, quests, updateSettings, showToast };
+  const ctxRef = useRef({ hunter, quests, updateSettings, showToast, vault });
+  ctxRef.current = { hunter, quests, updateSettings, showToast, vault };
   const runningRef = useRef(false);
   const processedRef = useRef<Set<string>>(new Set());
 
@@ -67,7 +93,7 @@ export function NezuCommandPoller() {
     let cancelled = false;
 
     async function applyCommand(row: NezuCommandRow): Promise<string> {
-      const { hunter: h, quests: q, updateSettings: upd, showToast: toast } =
+      const { hunter: h, quests: q, updateSettings: upd, showToast: toast, vault: v } =
         ctxRef.current;
       const cmd = row.command;
       const type = str(cmd.type);
@@ -186,6 +212,43 @@ export function NezuCommandPoller() {
           await pushSave(save);
           return "Save pushed to Supabase";
         }
+
+        case "list_files": {
+          await v.refreshVault();
+          const limit = Math.max(1, Math.min(100, Math.floor(num(cmd.limit)) || 50));
+          const matched = matchFiles(v.getVaultSnapshot().files, cmd, false).slice(0, limit);
+          return JSON.stringify({ files: matched.map(fileMeta) });
+        }
+        case "export_files": {
+          await v.refreshVault();
+          const limit = Math.max(1, Math.min(20, Math.floor(num(cmd.limit)) || 10));
+          const matched = matchFiles(v.getVaultSnapshot().files, cmd, true).slice(0, limit);
+          const files: Array<Record<string, unknown>> = [];
+          const skipped: Array<Record<string, unknown>> = [];
+          let totalBase64 = 0;
+          for (const f of matched) {
+            const estBase64 = Math.ceil(f.bytes / 3) * 4;
+            if (totalBase64 + estBase64 > EXPORT_BASE64_CAP) {
+              skipped.push({ ...fileMeta(f), reason: "exceeds 8MB total export cap" });
+              continue;
+            }
+            try {
+              const uri = v.getVaultFsAdapter().resolveAbsoluteUri(f.path);
+              const base64 = await FileSystemLegacy.readAsStringAsync(uri, {
+                encoding: FileSystemLegacy.EncodingType.Base64,
+              });
+              if (totalBase64 + base64.length > EXPORT_BASE64_CAP) {
+                skipped.push({ ...fileMeta(f), reason: "exceeds 8MB total export cap" });
+                continue;
+              }
+              totalBase64 += base64.length;
+              files.push({ ...fileMeta(f), base64 });
+            } catch (err) {
+              skipped.push({ ...fileMeta(f), reason: err instanceof Error ? err.message : String(err) });
+            }
+          }
+          return JSON.stringify({ files, skipped, totalBase64Bytes: totalBase64 });
+        }
         default:
           throw new Error(`Unknown command type: ${type || "(missing)"}`);
       }
@@ -202,9 +265,9 @@ export function NezuCommandPoller() {
           processedRef.current.add(row.id);
           try {
             const result = await applyCommand(row);
-            await markNezuCommand(row.id, "applied", result);
+            await markNezuCommand(row.id, "applied", result, result.length);
             await setLastNezuCommandStatus(
-              `${str(row.command.type)} applied: ${result}`,
+              `${str(row.command.type)} applied: ${result.slice(0, 200)}`,
             );
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);

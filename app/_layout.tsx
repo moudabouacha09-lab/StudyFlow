@@ -160,8 +160,8 @@ export default function RootLayout() {
           <SystemVfxProvider>
             <SystemHunterProvider>
               <SystemQuestsProvider>
-                <NezuCommandPoller />
                 <SystemVaultProvider>
+                  <NezuCommandPoller />
                   <SystemArchitectProvider>
                     <SystemConsoleSyncProvider>
                       <GateModalProvider>
