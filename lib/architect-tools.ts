@@ -221,8 +221,8 @@ export function createArchitectTools(
         goalId: z.string().optional(),
         raidId: z.string().optional(),
         title: z.string().optional(),
-        moduleId: z.string().nullable().optional(),
-        targetMinutes: z.number().int().positive().nullable().optional(),
+        moduleId: z.string().optional(),
+        targetMinutes: z.number().int().positive().optional(),
         examDateIso: z
           .string()
           .optional()
@@ -240,7 +240,7 @@ export function createArchitectTools(
         habitId: z.string().optional(),
         title: z.string().optional(),
         stat: StatEnum.optional(),
-        category: z.string().nullable().optional(),
+        category: z.string().optional(),
       }),
       execute: async (input) =>
         handleWriteTool("manageHabits", input as Record<string, unknown>, deps),
@@ -262,7 +262,7 @@ export function createArchitectTools(
         title: z.string().optional(),
         done: z.boolean().optional(),
         evalKey: EvalKeyEnum.optional(),
-        grade: z.number().min(0).max(20).nullable().optional(),
+        grade: z.number().min(0).max(20).optional(),
         evaluation: z
           .array(
             z.object({
@@ -271,9 +271,9 @@ export function createArchitectTools(
             }),
           )
           .optional(),
-        coefficient: z.number().positive().nullable().optional(),
-        credits: z.number().positive().nullable().optional(),
-        unitType: UnitEnum.nullable().optional(),
+        coefficient: z.number().positive().optional(),
+        credits: z.number().positive().optional(),
+        unitType: UnitEnum.optional(),
       }),
       execute: async (input) =>
         handleWriteTool("manageCurriculum", input as Record<string, unknown>, deps),
@@ -285,8 +285,8 @@ export function createArchitectTools(
       inputSchema: z.object({
         operation: z.enum(["equip", "rename", "propose_stats"]),
         slot: z.enum(["weapon", "armor", "artifact", "shadow"]).optional(),
-        itemId: z.string().nullable().optional(),
-        hunterName: z.string().max(40).nullable().optional(),
+        itemId: z.string().optional(),
+        hunterName: z.string().max(40).optional(),
         allocation: z
           .object({
             INT: z.number().int().min(0).optional(),

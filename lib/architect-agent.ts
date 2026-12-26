@@ -161,37 +161,96 @@ async function executeSingleStreamAttempt(params: {
     onToolEvent: params.onToolEvent,
   });
 
+  // Streaming via expo/fetch can yield an empty SSE body on device even
+  // though the same key/model answers generateText (proven by Test key).
+  // Try stream first; on empty/error with no tool activity, fall back to
+  // non-streaming generateText with tools, then text-only. Never retry
+  // after a tool ran, to avoid duplicate staged/applied mutations.
   let streamError: unknown = null;
-  const streamResult = streamText({
-    model: provider(params.modelId),
-    system: params.system,
-    messages: params.modelMessages,
-    tools,
-    stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
-    abortSignal: params.abortSignal,
-    onError: ({ error }) => {
-      streamError = error;
-    },
-  });
-
   let fullText = "";
-  for await (const delta of streamResult.textStream) {
-    fullText += delta;
-    params.onTextDelta?.(delta);
+  let finishReason: string = "unknown";
+  try {
+    const streamResult = streamText({
+      model: provider(params.modelId),
+      system: params.system,
+      messages: params.modelMessages,
+      tools,
+      stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
+      abortSignal: params.abortSignal,
+      onError: ({ error }) => {
+        streamError = error;
+      },
+    });
+    for await (const delta of streamResult.textStream) {
+      fullText += delta;
+      params.onTextDelta?.(delta);
+    }
+    finishReason = await streamResult.finishReason;
+  } catch (error) {
+    streamError = streamError ?? error;
   }
-  const finishReason = await streamResult.finishReason;
-  if (streamError) {
-    throw streamError;
+  if (fullText.trim() || toolActivityCount > 0) {
+    if (streamError && !fullText.trim() && toolActivityCount === 0) {
+      // fall through to non-streaming fallback below
+    } else {
+      return fullText;
+    }
   }
-  if (finishReason === "error") {
-    throw new Error("EMPTY_RESPONSE: Gemini stream ended with finishReason=error and no error detail.");
+  if (toolActivityCount > 0) {
+    return fullText;
   }
-  if (!fullText.trim() && toolActivityCount === 0) {
+
+  const streamDetail = streamError
+    ? describeGeminiError(streamError, [params.apiKey])
+    : `finishReason=${finishReason}`;
+  let fallbackError: unknown = null;
+  try {
+    const generated = await generateText({
+      model: provider(params.modelId),
+      system: params.system,
+      messages: params.modelMessages,
+      tools,
+      stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
+      abortSignal: params.abortSignal,
+    });
+    if (generated.text.trim() || toolActivityCount > 0) {
+      if (generated.text.trim()) params.onTextDelta?.(generated.text);
+      return generated.text;
+    }
+    fallbackError = new Error(
+      `EMPTY_RESPONSE: generateText with tools returned no text (finishReason=${generated.finishReason}).`,
+    );
+  } catch (error) {
+    fallbackError = error;
+  }
+  if (toolActivityCount > 0) {
+    return "";
+  }
+
+  // Last resort: text-only (greetings/questions always work if key works).
+  try {
+    const plain = await generateText({
+      model: provider(params.modelId),
+      system: params.system,
+      messages: params.modelMessages,
+      abortSignal: params.abortSignal,
+    });
+    if (plain.text.trim()) {
+      params.onTextDelta?.(plain.text);
+      return plain.text;
+    }
     throw new Error(
-      `EMPTY_RESPONSE: Gemini returned no text and staged no action (finishReason=${finishReason}). Check the API key, model ID, and quota in ARSENAL \u2192 Settings.`,
+      `EMPTY_RESPONSE: Gemini returned no text (finishReason=${plain.finishReason}). Stream: ${streamDetail}`,
+    );
+  } catch (error) {
+    const plainDetail = describeGeminiError(error, [params.apiKey]);
+    const toolsDetail = fallbackError
+      ? describeGeminiError(fallbackError, [params.apiKey])
+      : "unknown";
+    throw new Error(
+      `EMPTY_RESPONSE: Architect chat failed. Stream: ${streamDetail} | With tools: ${toolsDetail} | Text-only: ${plainDetail}`,
     );
   }
-  return fullText;
 }
 
 export async function runArchitectTurn(
