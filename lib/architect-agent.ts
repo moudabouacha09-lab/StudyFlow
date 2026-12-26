@@ -13,19 +13,19 @@
  */
 
 import { createGoogle } from "@ai-sdk/google";
-import { isStepCount, streamText, type FilePart, type ModelMessage } from "ai";
+import { generateText, isStepCount, streamText, type FilePart, type ModelMessage } from "ai";
 
 import type { ArchitectLiveStore } from "./architect-audit";
 import {
   canMakeArchitectRequest,
   classifyGeminiError,
+  describeGeminiError,
   formatFriendlyGeminiError,
   parseRetryDelayMs,
   recordArchitectError,
   recordArchitectRateLimit,
   recordArchitectRequestStart,
   recordArchitectSuccess,
-  redactSecrets,
   shouldFailoverToSecondaryKey,
   type ArchitectQuotaState,
   type GeminiErrorKind,
@@ -295,10 +295,7 @@ export async function runArchitectTurn(
         } else {
           quota = recordArchitectError(quota, secKind, input.store.getNowMs());
         }
-        const safeRaw = redactSecrets(
-          secondaryErr instanceof Error ? secondaryErr.message : String(secondaryErr),
-          secrets,
-        );
+        const safeRaw = describeGeminiError(secondaryErr, secrets);
         return {
           ok: false,
           text: "",
@@ -318,10 +315,7 @@ export async function runArchitectTurn(
       quota = recordArchitectError(quota, kind, input.store.getNowMs());
     }
 
-    const safeRaw = redactSecrets(
-      primaryErr instanceof Error ? primaryErr.message : String(primaryErr),
-      secrets,
-    );
+    const safeRaw = describeGeminiError(primaryErr, secrets);
     return {
       ok: false,
       text: "",
@@ -329,6 +323,34 @@ export async function runArchitectTurn(
       usedFailoverKey: false,
       errorKind: kind,
       errorMessage: formatFriendlyGeminiError(kind, safeRaw, retryWaitMs),
+    };
+  }
+}
+
+/** Minimal no-tools ping: distinguishes key/model/quota failure from tool-schema failure. */
+export async function testGeminiKey(params: {
+  apiKey: string;
+  modelId: string;
+  fetchImpl?: typeof globalThis.fetch;
+}): Promise<{ ok: boolean; message: string }> {
+  const apiKey = params.apiKey.trim();
+  const modelId = params.modelId.trim() || ARCHITECT_CONFIG.defaultModelId;
+  if (!apiKey) return { ok: false, message: "No Gemini API key entered or stored." };
+  try {
+    const provider = createGoogle({ apiKey, fetch: params.fetchImpl });
+    const result = await generateText({
+      model: provider(modelId),
+      prompt: "Reply with exactly: OK",
+    });
+    return {
+      ok: true,
+      message: `Key works. Model ${modelId} replied "${result.text.trim().slice(0, 80)}" (finishReason=${result.finishReason}). If chat still fails, the fault is tools/system prompt, not the key.`,
+    };
+  } catch (error) {
+    const kind = classifyGeminiError(error);
+    return {
+      ok: false,
+      message: `Key test failed (${kind}, model ${modelId}): ${describeGeminiError(error, [apiKey])}`,
     };
   }
 }

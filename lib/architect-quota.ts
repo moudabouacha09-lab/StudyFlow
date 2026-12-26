@@ -412,22 +412,52 @@ export function redactSecrets(
   return out;
 }
 
+/** Full diagnostic: name/message, HTTP status, response body, cause chain. Redacted + capped. */
+export function describeGeminiError(
+  error: unknown,
+  secrets: readonly (string | null | undefined)[] = [],
+): string {
+  const parts: string[] = [];
+  let cur: unknown = error;
+  for (let depth = 0; depth < 5 && cur; depth += 1) {
+    if (typeof cur === "string") { parts.push(cur); break; }
+    if (typeof cur !== "object") { parts.push(String(cur)); break; }
+    const rec = cur as Record<string, unknown>;
+    const name = cur instanceof Error ? cur.name : typeof rec.name === "string" ? rec.name : "Error";
+    const message = cur instanceof Error ? cur.message : typeof rec.message === "string" ? rec.message : "";
+    const status = typeof rec.statusCode === "number" ? rec.statusCode : typeof rec.status === "number" ? rec.status : null;
+    let part = depth === 0 ? `${name}: ${message}` : `cause: ${name}: ${message}`;
+    if (status !== null) part += ` [HTTP ${status}]`;
+    if (typeof rec.responseBody === "string" && rec.responseBody.trim()) {
+      part += ` body=${rec.responseBody.trim().slice(0, 600)}`;
+    } else if (rec.data && typeof rec.data === "object") {
+      try { part += ` data=${JSON.stringify(rec.data).slice(0, 600)}`; } catch { /* ignore */ }
+    }
+    parts.push(part);
+    cur = rec.cause;
+  }
+  return redactSecrets(parts.join(" | "), secrets).slice(0, 1400);
+}
+
 export function formatFriendlyGeminiError(
   kind: GeminiErrorKind,
   rawMessage: string,
   retryWaitMs?: number,
 ): string {
+  const detail = rawMessage.trim();
+  const withDetail = (base: string) =>
+    detail && !base.includes(detail) ? `${base}\nDetail: ${detail}` : base;
   switch (kind) {
     case "INVALID_KEY":
-      return "Gemini rejected the API key. Check your key in ARSENAL → Settings (stored in SecureStore only).";
+      return withDetail("Gemini rejected the API key. Check your key in ARSENAL → Settings (stored in SecureStore only).");
     case "RATE_LIMITED": {
       const secs = retryWaitMs ? Math.max(1, Math.ceil(retryWaitMs / 1000)) : 5;
-      return `Gemini quota limit hit (429). Backing off for ${secs}s. Your requests are not retried automatically or silently rotated.`;
+      return withDetail(`Gemini quota limit hit (429). Backing off for ${secs}s. Your requests are not retried automatically or silently rotated.`);
     }
     case "MODEL_NOT_FOUND":
-      return "Configured Gemini model ID was not found. Update the model ID in ARSENAL → Settings.";
+      return withDetail("Configured Gemini model ID was not found. Update the model ID in ARSENAL → Settings.");
     case "NETWORK_ERROR":
-      return "Network unavailable. Architect requests are not queued silently — use the Local tab offline.";
+      return withDetail("Network unavailable. Architect requests are not queued silently — use the Local tab offline.");
     case "ABORTED":
       return "Request stopped.";
     case "UNKNOWN":

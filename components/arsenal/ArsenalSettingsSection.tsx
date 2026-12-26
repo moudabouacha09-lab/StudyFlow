@@ -1,4 +1,5 @@
 import { useRouter, type Href } from "expo-router";
+import { fetch as expoFetch } from "expo/fetch";
 import React, { useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 
@@ -19,6 +20,7 @@ import {
   maskApiKey,
   saveArchitectKeys,
 } from "@/lib/architect-key-storage";
+import { testGeminiKey } from "@/lib/architect-agent";
 import { ARCHITECT_CONFIG } from "@/lib/balance";
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -106,6 +108,8 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
   const [fallbackInput, setFallbackInput] = useState("");
   const [modelInput, setModelInput] = useState(settings.architectModelId);
   const [savingKeys, setSavingKeys] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestResult, setKeyTestResult] = useState<string | null>(null);
   const [syncUrl, setSyncUrl] = useState(DEFAULT_SUPABASE_URL);
   const [syncKeyInput, setSyncKeyInput] = useState("");
   const [syncKeySet, setSyncKeySet] = useState(false);
@@ -189,6 +193,24 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
       active = false;
     };
   }, []);
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setKeyTestResult(null);
+    try {
+      const result = await testGeminiKey({
+        apiKey: primaryInput.trim() || storedPrimary || "",
+        modelId: modelInput.trim() || settings.architectModelId,
+        fetchImpl: expoFetch as unknown as typeof globalThis.fetch,
+      });
+      setKeyTestResult(result.message);
+      triggerFeedback(result.ok ? "confirm" : "tap");
+    } catch (error) {
+      setKeyTestResult(error instanceof Error ? error.message : "Key test failed.");
+    } finally {
+      setTestingKey(false);
+    }
+  };
 
   const stepHour = (
     field: "quietHoursStartHour" | "quietHoursEndHour" | "dailyReminderHour",
@@ -661,6 +683,19 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
               }}
             />
           </View>
+          <SystemButton
+            label="Test Gemini key"
+            variant="primary"
+            fullWidth
+            loading={testingKey}
+            disabled={testingKey || (!primaryInput.trim() && !storedPrimary)}
+            onPress={() => void handleTestKey()}
+          />
+          {keyTestResult ? (
+            <SystemText variant="caption" color={SYSTEM_COLORS.gold}>
+              {keyTestResult}
+            </SystemText>
+          ) : null}
           <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
             On Google&apos;s free tier, prompts and replies may be used to improve products and reviewed by people. Secondary key is failover only (never used to bypass 429 limits).
           </SystemText>
