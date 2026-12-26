@@ -639,6 +639,7 @@ export function SystemArchitectProvider({ children }: { children: ReactNode }) {
       const controller = new AbortController();
       abortRef.current = controller;
       const store = buildLiveStore();
+      let stagedThisTurn = 0;
 
       try {
         const result = await runArchitectTurn({
@@ -656,6 +657,7 @@ export function SystemArchitectProvider({ children }: { children: ReactNode }) {
             setStreamingText((prev) => prev + delta);
           },
           onStageProposal: (proposal, auditEntry) => {
+            stagedThisTurn += 1;
             setPendingProposals((prev) => [...prev, proposal]);
             void persistAudit([...auditRef.current, auditEntry]);
           },
@@ -673,7 +675,9 @@ export function SystemArchitectProvider({ children }: { children: ReactNode }) {
             role: "assistant",
             text:
               result.text.trim() ||
-              "Action staged. Review the confirmation sheet below before applying.",
+              (stagedThisTurn > 0
+                ? "Action staged. Review the confirmation sheet below before applying."
+                : "The Architect returned no reply. Try again."),
             time: Date.now(),
           });
           if (result.usedFailoverKey) {
