@@ -145,15 +145,23 @@ async function executeSingleStreamAttempt(params: {
     fetch: params.fetchImpl,
   });
 
+  let toolActivityCount = 0;
   const tools = createArchitectTools({
     store: params.store,
     mode: params.mode,
     hasAttachedFile: params.hasAttachedFile,
-    onStageProposal: params.onStageProposal,
-    onRecordAudit: params.onRecordAudit,
+    onStageProposal: (...args: Parameters<NonNullable<typeof params.onStageProposal>>) => {
+      toolActivityCount += 1;
+      return params.onStageProposal?.(...args);
+    },
+    onRecordAudit: (...args: Parameters<NonNullable<typeof params.onRecordAudit>>) => {
+      toolActivityCount += 1;
+      return params.onRecordAudit?.(...args);
+    },
     onToolEvent: params.onToolEvent,
   });
 
+  let streamError: unknown = null;
   const streamResult = streamText({
     model: provider(params.modelId),
     system: params.system,
@@ -161,12 +169,27 @@ async function executeSingleStreamAttempt(params: {
     tools,
     stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
     abortSignal: params.abortSignal,
+    onError: ({ error }) => {
+      streamError = error;
+    },
   });
 
   let fullText = "";
   for await (const delta of streamResult.textStream) {
     fullText += delta;
     params.onTextDelta?.(delta);
+  }
+  const finishReason = await streamResult.finishReason;
+  if (streamError) {
+    throw streamError;
+  }
+  if (finishReason === "error") {
+    throw new Error("EMPTY_RESPONSE: Gemini stream ended with finishReason=error and no error detail.");
+  }
+  if (!fullText.trim() && toolActivityCount === 0) {
+    throw new Error(
+      `EMPTY_RESPONSE: Gemini returned no text and staged no action (finishReason=${finishReason}). Check the API key, model ID, and quota in ARSENAL \u2192 Settings.`,
+    );
   }
   return fullText;
 }

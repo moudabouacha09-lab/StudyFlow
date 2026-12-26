@@ -555,7 +555,7 @@ export const VAULT_BALANCE = {
 } as const;
 
 export const ARCHITECT_CONFIG = {
-  defaultModelId: "gemini-3.8-flash",
+  defaultModelId: "gemini-3.5-flash-lite",
   maxToolSteps: 5,
   maxLocalRequestsPerMinute: 12,
   maxLocalRequestsPerDay: 200,
