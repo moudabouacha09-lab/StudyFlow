@@ -27,6 +27,7 @@ import { SystemQuestsProvider } from "@/app/context/system-quests-context";
 import { SystemSettingsProvider } from "@/app/context/system-settings-context";
 import { SystemToastProvider } from "@/app/context/system-toast-context";
 import { SystemVaultProvider } from "@/app/context/system-vault-context";
+import { NezuCommandPoller } from "@/components/system/NezuCommandPoller";
 import { SystemVfxProvider } from "@/app/context/system-vfx-context";
 import {
   MAX_FONT_SCALE,
@@ -159,6 +160,7 @@ export default function RootLayout() {
           <SystemVfxProvider>
             <SystemHunterProvider>
               <SystemQuestsProvider>
+                <NezuCommandPoller />
                 <SystemVaultProvider>
                   <SystemArchitectProvider>
                     <SystemConsoleSyncProvider>

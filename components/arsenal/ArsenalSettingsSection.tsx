@@ -34,6 +34,7 @@ import {
   pushSave,
   saveSupabaseSyncConfig,
 } from "@/lib/supabase-sync";
+import { getLastNezuCommandStatus } from "@/lib/nezu-commands";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { ConsoleSyncPanel } from "./ConsoleSyncPanel";
 
@@ -111,9 +112,11 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
   const [syncStatus, setSyncStatus] = useState("Not synced yet this session.");
   const [syncBusy, setSyncBusy] = useState(false);
   const [confirmPull, setConfirmPull] = useState(false);
+  const [nezuStatus, setNezuStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    void getLastNezuCommandStatus().then(setNezuStatus);
     void getSupabaseSyncConfig().then((config) => {
       if (active) {
         setSyncUrl(config.url);
@@ -754,6 +757,9 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
           </View>
           <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
             {syncStatus}
+          </SystemText>
+          <SystemText variant="caption" color={SYSTEM_COLORS.text2}>
+            {`Nezu remote control: polls every 60s while app is open. Last command: ${nezuStatus ?? "none yet"}`}
           </SystemText>
         </View>
       </SystemWindow>
