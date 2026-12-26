@@ -577,3 +577,25 @@ export const NOTIFICATION_BALANCE = {
   defaultQuietStartHour: 23,
   defaultQuietEndHour: 7,
 } as const;
+
+export const GATEKEEPER_BALANCE = {
+  diminishingPassMinutes: [10, 5, 3] as const,
+  cooldownMinutesByGrantIndex: [15, 30, 60] as const,
+  maxPassesPerPackagePerDay: 3,
+  maxPassMinutesPerPackagePerDay: 18,
+  maxTotalPassesPerDay: 6,
+  maxTotalPassMinutesPerDay: 36,
+  defaultBlocklistDailyLimitMinutes: 15,
+  defaultCostMode: "gold" as const,
+  passGoldCostByGrantIndex: [40, 80, 150] as const,
+  passXpCostByGrantIndex: [60, 120, 200] as const,
+  passMicroQuestMinutes: 15,
+  passMicroQuestLookbackMs: 45 * 60_000,
+  emergencyOverrideWaitMs: 60_000,
+  emergencyOverrideUnlockMinutes: 5,
+  emergencyOverridePhrase: "I CHOOSE TO BREAK FOCUS",
+  enforcementDebounceMs: 1_500,
+  usageCacheTtlMs: 30_000,
+  maxRecentDays: 14,
+  maxManualLockMinutes: 1440,
+} as const;

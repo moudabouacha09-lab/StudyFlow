@@ -37,6 +37,7 @@ import {
 import { getLastNezuCommandStatus } from "@/lib/nezu-commands";
 import { BackupRestorePanel } from "./BackupRestorePanel";
 import { ConsoleSyncPanel } from "./ConsoleSyncPanel";
+import { GatekeeperPanel } from "./GatekeeperPanel";
 
 function ToggleRow({
   label,
@@ -381,6 +382,8 @@ export function ArsenalSettingsSection({ onNotice }: ArsenalSettingsSectionProps
           />
         </View>
       </SystemWindow>
+
+      <GatekeeperPanel onNotice={onNotice} />
 
       <SystemWindow tone="azure" title="Notifications & Quiet Hours">
         <View style={styles.togglesList}>

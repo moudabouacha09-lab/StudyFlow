@@ -153,6 +153,79 @@ export type LegacyMigrationMeta = {
   v1EquippedLegendary: LegendaryWeaponId | null;
 };
 
+export type GatekeeperMode = "off" | "blocklist" | "allowlist";
+
+export type GatekeeperPassCostMode = "gold" | "xp" | "micro_quest";
+
+export type GatekeeperPassGranter = "architect" | "nezu" | "self_paid" | "emergency";
+
+export type GatekeeperBlockedApp = {
+  packageName: string;
+  label: string;
+  dailyLimitMinutes: number;
+  lockDuringGate: boolean;
+};
+
+export type GatekeeperActivePass = {
+  packageName: string;
+  grantedAt: number;
+  expiresAt: number;
+  durationMinutes: number;
+  grantIndex: number;
+  grantedBy: GatekeeperPassGranter;
+  costMode: GatekeeperPassCostMode | "none";
+  costAmount: number;
+  reason?: string;
+};
+
+export type GatekeeperManualLock = {
+  packageName: string;
+  lockedUntil: number;
+  reason?: string;
+};
+
+export type GatekeeperDailyPackageStats = {
+  passesUsed: number;
+  passMinutesUsed: number;
+  lastPassEndedAt: number | null;
+  holdsCount: number;
+};
+
+export type GatekeeperDailySummary = {
+  dateKey: string;
+  checkIns: number;
+  passesGranted: number;
+  passMinutesGranted: number;
+  holds: number;
+  emergencyOverrides: number;
+  perPackage: Record<string, GatekeeperDailyPackageStats>;
+};
+
+export type GatekeeperHistoryDay = {
+  dateKey: string;
+  checkIns: number;
+  passesGranted: number;
+  holds: number;
+  emergencyOverrides: number;
+};
+
+export type GatekeeperSaveState = {
+  mode: GatekeeperMode;
+  allowlistOnlyDuringGate: boolean;
+  costMode: GatekeeperPassCostMode;
+  blocklist: GatekeeperBlockedApp[];
+  allowlist: string[];
+  activePasses: Record<string, GatekeeperActivePass>;
+  manualLocks: Record<string, GatekeeperManualLock>;
+  redeemedMicroQuestSourceIds: string[];
+  today: GatekeeperDailySummary;
+  recentDays: GatekeeperHistoryDay[];
+  disciplineStreak: number;
+  lastEmergencyOverrideAt: number | null;
+  deviceAdminOptIn: boolean;
+  updatedAt: number;
+};
+
 export type SystemSaveV2 = {
   schemaVersion: typeof CURRENT_SAVE_SCHEMA_VERSION;
   createdAt: number;
@@ -203,6 +276,7 @@ export type SystemSaveV2 = {
   activeGate: ActiveGateState | null;
   pendingPenaltyQuest: PendingPenaltyQuest | null;
   recordedSessions?: RecordedStudySession[];
+  gatekeeper?: GatekeeperSaveState;
   ledger: LedgerEntry[];
   legacyMeta: LegacyMigrationMeta | null;
 };
@@ -834,6 +908,190 @@ export function validateSystemSaveV2(
       }
       if (meta.v1EquippedLegendary !== null && !isLegendaryWeaponId(meta.v1EquippedLegendary)) {
         errors.push("legacyMeta.v1EquippedLegendary is invalid.");
+      }
+    }
+  }
+
+  // gatekeeper (optional for backwards compatibility with existing saves / Supabase rows)
+  if (raw.gatekeeper !== undefined) {
+    if (!isPlainObject(raw.gatekeeper)) {
+      errors.push("gatekeeper must be an object when present.");
+    } else {
+      const gk = raw.gatekeeper;
+      const validModes = new Set(["off", "blocklist", "allowlist"]);
+      const validCostModes = new Set(["gold", "xp", "micro_quest"]);
+      const validPassCostModes = new Set(["gold", "xp", "micro_quest", "none"]);
+      const validGranters = new Set(["architect", "nezu", "self_paid", "emergency"]);
+
+      if (typeof gk.mode !== "string" || !validModes.has(gk.mode)) {
+        errors.push("gatekeeper.mode must be off, blocklist, or allowlist.");
+      }
+      if (typeof gk.allowlistOnlyDuringGate !== "boolean") {
+        errors.push("gatekeeper.allowlistOnlyDuringGate must be boolean.");
+      }
+      if (typeof gk.costMode !== "string" || !validCostModes.has(gk.costMode)) {
+        errors.push("gatekeeper.costMode must be gold, xp, or micro_quest.");
+      }
+      if (!Array.isArray(gk.blocklist)) {
+        errors.push("gatekeeper.blocklist must be an array.");
+      } else {
+        gk.blocklist.forEach((entry, idx) => {
+          if (!isPlainObject(entry)) {
+            errors.push(`gatekeeper.blocklist[${idx}] must be an object.`);
+            return;
+          }
+          if (typeof entry.packageName !== "string" || !entry.packageName.trim()) {
+            errors.push(`gatekeeper.blocklist[${idx}].packageName invalid.`);
+          }
+          if (typeof entry.label !== "string") {
+            errors.push(`gatekeeper.blocklist[${idx}].label must be a string.`);
+          }
+          if (!isNonNegativeInt(entry.dailyLimitMinutes)) {
+            errors.push(`gatekeeper.blocklist[${idx}].dailyLimitMinutes must be a non-negative integer.`);
+          }
+          if (typeof entry.lockDuringGate !== "boolean") {
+            errors.push(`gatekeeper.blocklist[${idx}].lockDuringGate must be boolean.`);
+          }
+        });
+      }
+      if (
+        !Array.isArray(gk.allowlist) ||
+        !gk.allowlist.every((pkg) => typeof pkg === "string" && pkg.trim().length > 0)
+      ) {
+        errors.push("gatekeeper.allowlist must be an array of non-empty strings.");
+      }
+      if (!isPlainObject(gk.activePasses)) {
+        errors.push("gatekeeper.activePasses must be an object.");
+      } else {
+        for (const [key, pass] of Object.entries(gk.activePasses)) {
+          if (!isPlainObject(pass)) {
+            errors.push(`gatekeeper.activePasses.${key} must be an object.`);
+            continue;
+          }
+          if (typeof pass.packageName !== "string" || !pass.packageName.trim()) {
+            errors.push(`gatekeeper.activePasses.${key}.packageName invalid.`);
+          }
+          if (!isNonNegativeInt(pass.grantedAt)) {
+            errors.push(`gatekeeper.activePasses.${key}.grantedAt invalid.`);
+          }
+          if (!isNonNegativeInt(pass.expiresAt)) {
+            errors.push(`gatekeeper.activePasses.${key}.expiresAt invalid.`);
+          }
+          if (!isNonNegativeInt(pass.durationMinutes)) {
+            errors.push(`gatekeeper.activePasses.${key}.durationMinutes invalid.`);
+          }
+          if (!isNonNegativeInt(pass.grantIndex)) {
+            errors.push(`gatekeeper.activePasses.${key}.grantIndex invalid.`);
+          }
+          if (typeof pass.grantedBy !== "string" || !validGranters.has(pass.grantedBy)) {
+            errors.push(`gatekeeper.activePasses.${key}.grantedBy invalid.`);
+          }
+          if (typeof pass.costMode !== "string" || !validPassCostModes.has(pass.costMode)) {
+            errors.push(`gatekeeper.activePasses.${key}.costMode invalid.`);
+          }
+          if (!isNonNegativeInt(pass.costAmount)) {
+            errors.push(`gatekeeper.activePasses.${key}.costAmount invalid.`);
+          }
+          if (pass.reason !== undefined && typeof pass.reason !== "string") {
+            errors.push(`gatekeeper.activePasses.${key}.reason must be a string.`);
+          }
+        }
+      }
+      if (!isPlainObject(gk.manualLocks)) {
+        errors.push("gatekeeper.manualLocks must be an object.");
+      } else {
+        for (const [key, lock] of Object.entries(gk.manualLocks)) {
+          if (!isPlainObject(lock)) {
+            errors.push(`gatekeeper.manualLocks.${key} must be an object.`);
+            continue;
+          }
+          if (typeof lock.packageName !== "string" || !lock.packageName.trim()) {
+            errors.push(`gatekeeper.manualLocks.${key}.packageName invalid.`);
+          }
+          if (!isNonNegativeInt(lock.lockedUntil)) {
+            errors.push(`gatekeeper.manualLocks.${key}.lockedUntil invalid.`);
+          }
+          if (lock.reason !== undefined && typeof lock.reason !== "string") {
+            errors.push(`gatekeeper.manualLocks.${key}.reason must be a string.`);
+          }
+        }
+      }
+      if (
+        !Array.isArray(gk.redeemedMicroQuestSourceIds) ||
+        !gk.redeemedMicroQuestSourceIds.every((id) => typeof id === "string")
+      ) {
+        errors.push("gatekeeper.redeemedMicroQuestSourceIds must be an array of strings.");
+      }
+      if (!isPlainObject(gk.today)) {
+        errors.push("gatekeeper.today must be an object.");
+      } else {
+        const t = gk.today;
+        if (typeof t.dateKey !== "string" || !t.dateKey.trim()) {
+          errors.push("gatekeeper.today.dateKey invalid.");
+        }
+        for (const k of [
+          "checkIns",
+          "passesGranted",
+          "passMinutesGranted",
+          "holds",
+          "emergencyOverrides",
+        ] as const) {
+          if (!isNonNegativeInt(t[k])) {
+            errors.push(`gatekeeper.today.${k} must be a non-negative integer.`);
+          }
+        }
+        if (!isPlainObject(t.perPackage)) {
+          errors.push("gatekeeper.today.perPackage must be an object.");
+        } else {
+          for (const [pkg, st] of Object.entries(t.perPackage)) {
+            if (!isPlainObject(st)) {
+              errors.push(`gatekeeper.today.perPackage.${pkg} must be an object.`);
+              continue;
+            }
+            if (!isNonNegativeInt(st.passesUsed)) {
+              errors.push(`gatekeeper.today.perPackage.${pkg}.passesUsed invalid.`);
+            }
+            if (!isNonNegativeInt(st.passMinutesUsed)) {
+              errors.push(`gatekeeper.today.perPackage.${pkg}.passMinutesUsed invalid.`);
+            }
+            if (!isNullableTimestamp(st.lastPassEndedAt)) {
+              errors.push(`gatekeeper.today.perPackage.${pkg}.lastPassEndedAt invalid.`);
+            }
+            if (!isNonNegativeInt(st.holdsCount)) {
+              errors.push(`gatekeeper.today.perPackage.${pkg}.holdsCount invalid.`);
+            }
+          }
+        }
+      }
+      if (!Array.isArray(gk.recentDays)) {
+        errors.push("gatekeeper.recentDays must be an array.");
+      } else {
+        gk.recentDays.forEach((day, idx) => {
+          if (!isPlainObject(day)) {
+            errors.push(`gatekeeper.recentDays[${idx}] must be an object.`);
+            return;
+          }
+          if (typeof day.dateKey !== "string" || !day.dateKey.trim()) {
+            errors.push(`gatekeeper.recentDays[${idx}].dateKey invalid.`);
+          }
+          for (const k of ["checkIns", "passesGranted", "holds", "emergencyOverrides"] as const) {
+            if (!isNonNegativeInt(day[k])) {
+              errors.push(`gatekeeper.recentDays[${idx}].${k} invalid.`);
+            }
+          }
+        });
+      }
+      if (!isNonNegativeInt(gk.disciplineStreak)) {
+        errors.push("gatekeeper.disciplineStreak must be a non-negative integer.");
+      }
+      if (!isNullableTimestamp(gk.lastEmergencyOverrideAt)) {
+        errors.push("gatekeeper.lastEmergencyOverrideAt invalid.");
+      }
+      if (typeof gk.deviceAdminOptIn !== "boolean") {
+        errors.push("gatekeeper.deviceAdminOptIn must be boolean.");
+      }
+      if (!isNonNegativeInt(gk.updatedAt)) {
+        errors.push("gatekeeper.updatedAt must be a non-negative integer.");
       }
     }
   }

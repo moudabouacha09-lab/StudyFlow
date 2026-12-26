@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="gatekeeper_accessibility_label">THE SYSTEM Gatekeeper</string>
+  <string name="gatekeeper_accessibility_description">Detects which app is in the foreground so THE SYSTEM can lock blocked apps during focus sessions or after daily limits. Never reads screen text or keystrokes. Personal offline use only.</string>
+  <string name="gatekeeper_device_admin_label">THE SYSTEM Uninstall Guard (Optional)</string>
+  <string name="gatekeeper_device_admin_description">Adds extra friction before uninstalling THE SYSTEM. Grants no wipe, password, or lock policies. Disable anytime in Settings.</string>
+</resources>

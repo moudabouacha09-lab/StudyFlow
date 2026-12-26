@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import * as FileSystemLegacy from "expo-file-system/legacy";
 
+import { useSystemGatekeeper } from "@/app/context/system-gatekeeper-context";
 import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemQuests } from "@/app/context/system-quests-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
@@ -17,8 +18,11 @@ import {
 import {
   recomputeDerivedPlayerFields,
   type CoreStatKey,
+  type GatekeeperBlockedApp,
+  type GatekeeperMode,
   type StudySessionType,
 } from "@/lib/save-schema";
+import { GATEKEEPER_BALANCE } from "@/lib/balance";
 import type { SystemSettings } from "@/lib/settings-model";
 import { pushSave } from "@/lib/supabase-sync";
 
@@ -83,9 +87,10 @@ export function NezuCommandPoller() {
   const { updateSettings } = useSystemSettings();
   const { showToast } = useSystemToast();
   const vault = useSystemVault();
+  const gatekeeper = useSystemGatekeeper();
 
-  const ctxRef = useRef({ hunter, quests, updateSettings, showToast, vault });
-  ctxRef.current = { hunter, quests, updateSettings, showToast, vault };
+  const ctxRef = useRef({ hunter, quests, updateSettings, showToast, vault, gatekeeper });
+  ctxRef.current = { hunter, quests, updateSettings, showToast, vault, gatekeeper };
   const runningRef = useRef(false);
   const processedRef = useRef<Set<string>>(new Set());
 
@@ -93,8 +98,14 @@ export function NezuCommandPoller() {
     let cancelled = false;
 
     async function applyCommand(row: NezuCommandRow): Promise<string> {
-      const { hunter: h, quests: q, updateSettings: upd, showToast: toast, vault: v } =
-        ctxRef.current;
+      const {
+        hunter: h,
+        quests: q,
+        updateSettings: upd,
+        showToast: toast,
+        vault: v,
+        gatekeeper: gk,
+      } = ctxRef.current;
       const cmd = row.command;
       const type = str(cmd.type);
 
@@ -211,6 +222,125 @@ export function NezuCommandPoller() {
           if (!save) throw new Error("Save not ready");
           await pushSave(save);
           return "Save pushed to Supabase";
+        }
+
+        case "lock_app": {
+          const packageName = str(cmd.packageName);
+          if (!packageName) throw new Error("packageName is required");
+          const rawMins = num(cmd.minutes);
+          const minutes = Number.isFinite(rawMins) && rawMins > 0 ? Math.floor(rawMins) : 60;
+          const res = await gk.applyManualLock({
+            packageName,
+            minutes,
+            reason: str(cmd.reason) || "Locked by Nezu",
+          });
+          if (!res.ok) throw new Error(res.error);
+          try { await pushSave(res.save); } catch {}
+          toast(`LOCKED: ${packageName} (${minutes}m)`, "crimson");
+          return `Locked ${packageName} until ${new Date(res.lock.lockedUntil).toISOString()}`;
+        }
+        case "unlock_app": {
+          const packageName = str(cmd.packageName);
+          if (!packageName) throw new Error("packageName is required");
+          const rawMins = num(cmd.minutes);
+          const requestedMinutes =
+            Number.isFinite(rawMins) && rawMins > 0 ? Math.floor(rawMins) : undefined;
+          const res = await gk.requestPass({
+            packageName,
+            requestedMinutes,
+            grantedBy: "nezu",
+            waiveCost: true,
+            reason: str(cmd.reason) || "Granted by Nezu",
+          });
+          if (!res.ok) throw new Error(res.message);
+          try { await pushSave(res.save); } catch {}
+          toast(`PASS: ${packageName} (${res.pass.durationMinutes}m)`, "cyan");
+          return `Unlocked ${packageName} for ${res.pass.durationMinutes}m${res.clamped ? " (clamped by daily ceiling)" : ""}`;
+        }
+        case "set_blocklist": {
+          if (!Array.isArray(cmd.packages)) throw new Error("packages array is required");
+          const limitsMap =
+            cmd.limits && typeof cmd.limits === "object" && !Array.isArray(cmd.limits)
+              ? (cmd.limits as Record<string, unknown>)
+              : null;
+          const limitsArr = Array.isArray(cmd.limits) ? cmd.limits : null;
+          const existing = gk.getGatekeeperSnapshot().blocklist;
+          const existingByPkg = new Map(existing.map((b) => [b.packageName, b]));
+          const nextList: GatekeeperBlockedApp[] = [];
+          cmd.packages.forEach((rawPkg, idx) => {
+            const pkg = str(rawPkg);
+            if (!pkg) return;
+            const prev = existingByPkg.get(pkg);
+            const rawLim = limitsMap ? num(limitsMap[pkg]) : limitsArr ? num(limitsArr[idx]) : NaN;
+            const dailyLimitMinutes = Number.isFinite(rawLim) && rawLim >= 0
+              ? Math.floor(rawLim)
+              : (prev?.dailyLimitMinutes ?? GATEKEEPER_BALANCE.defaultBlocklistDailyLimitMinutes);
+            nextList.push({
+              packageName: pkg,
+              label: prev?.label ?? pkg,
+              dailyLimitMinutes,
+              lockDuringGate: prev?.lockDuringGate ?? true,
+            });
+          });
+          await gk.setBlocklist(nextList);
+          const save = h.getHunterSnapshot().save;
+          if (save) try { await pushSave(save); } catch {}
+          return `Blocklist updated (${nextList.length} app(s))`;
+        }
+        case "set_allowlist": {
+          if (!Array.isArray(cmd.packages)) throw new Error("packages array is required");
+          const pkgs = cmd.packages.map((p) => str(p)).filter(Boolean);
+          await gk.setAllowlist(pkgs);
+          const save = h.getHunterSnapshot().save;
+          if (save) try { await pushSave(save); } catch {}
+          return `Allowlist updated (${pkgs.length} app(s))`;
+        }
+        case "gatekeeper_mode": {
+          const modeRaw = str(cmd.mode) || str(cmd.value);
+          if (modeRaw !== "off" && modeRaw !== "blocklist" && modeRaw !== "allowlist") {
+            throw new Error("mode must be off, blocklist, or allowlist");
+          }
+          const onlyDuringGate =
+            typeof cmd.allowlistOnlyDuringGate === "boolean"
+              ? cmd.allowlistOnlyDuringGate
+              : undefined;
+          await gk.setMode(modeRaw as GatekeeperMode, {
+            allowlistOnlyDuringGate: onlyDuringGate,
+          });
+          const save = h.getHunterSnapshot().save;
+          if (save) try { await pushSave(save); } catch {}
+          toast(`Gatekeeper mode: ${modeRaw.toUpperCase()}`, "cyan");
+          return `Gatekeeper mode set to ${modeRaw}`;
+        }
+        case "gatekeeper_status": {
+          const snap = gk.getGatekeeperSnapshot();
+          return JSON.stringify({
+            mode: snap.mode,
+            costMode: snap.costMode,
+            allowlistOnlyDuringGate: snap.allowlistOnlyDuringGate,
+            blocklistCount: snap.blocklist.length,
+            allowlistCount: snap.allowlist.length,
+            activePasses: Object.values(snap.activePasses).map((p) => ({
+              packageName: p.packageName,
+              expiresAt: p.expiresAt,
+              durationMinutes: p.durationMinutes,
+              grantedBy: p.grantedBy,
+            })),
+            manualLocks: Object.values(snap.manualLocks).map((l) => ({
+              packageName: l.packageName,
+              lockedUntil: l.lockedUntil,
+            })),
+            today: {
+              dateKey: snap.today.dateKey,
+              checkIns: snap.today.checkIns,
+              passesGranted: snap.today.passesGranted,
+              passMinutesGranted: snap.today.passMinutesGranted,
+              holds: snap.today.holds,
+              emergencyOverrides: snap.today.emergencyOverrides,
+            },
+            disciplineStreak: snap.disciplineStreak,
+            permissions: gk.permissions,
+          });
         }
 
         case "list_files": {

@@ -95,9 +95,11 @@ import {
   type ActiveGateState,
   type CoreStatKey,
   type CustomReward,
+  type GatekeeperSaveState,
   type StudySessionType,
   type SystemSaveV2,
 } from "@/lib/save-schema";
+import { getGatekeeperState } from "@/lib/gatekeeper-rules";
 import {
   computeWeeklyMinutesByModule,
   NHSAST_S1_SEED_SEMESTER,
@@ -323,6 +325,12 @@ type SystemHunterContextValue = {
     nextSave: SystemSaveV2,
     nextSemester: CurriculumSemester,
   ) => Promise<void>;
+  updateGatekeeperSave: (
+    updater: (
+      currentGatekeeper: GatekeeperSaveState,
+      currentSave: SystemSaveV2,
+    ) => { gatekeeper: GatekeeperSaveState; nextSave?: SystemSaveV2 } | null,
+  ) => Promise<SystemSaveV2 | null>;
   reloadSave: () => Promise<void>;
 };
 
@@ -1517,6 +1525,38 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
     [flushSaveImmediate],
   );
 
+  const updateGatekeeperSave = useCallback(
+    async (
+      updater: (
+        currentGatekeeper: GatekeeperSaveState,
+        currentSave: SystemSaveV2,
+      ) => { gatekeeper: GatekeeperSaveState; nextSave?: SystemSaveV2 } | null,
+    ): Promise<SystemSaveV2 | null> => {
+      const current = saveRef.current;
+      if (!current) {
+        return null;
+      }
+      const nowMs = Date.now();
+      const currentGk = getGatekeeperState(current, nowMs, getTzContext());
+      const res = updater(currentGk, current);
+      if (!res) {
+        return current;
+      }
+      const base = res.nextSave ?? current;
+      const merged: SystemSaveV2 = {
+        ...base,
+        gatekeeper: {
+          ...res.gatekeeper,
+          updatedAt: nowMs,
+        },
+        updatedAt: nowMs,
+      };
+      await flushSaveImmediate(merged);
+      return merged;
+    },
+    [flushSaveImmediate],
+  );
+
   const autoPullDoneRef = useRef(false);
   useEffect(() => {
     if (status !== "ready" || !save || autoPullDoneRef.current) {
@@ -1617,6 +1657,7 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
       redeemCustomReward,
       updateSemester,
       applyRestoredSaveAndSemester,
+      updateGatekeeperSave,
       reloadSave,
     }),
     [
@@ -1668,6 +1709,7 @@ export function SystemHunterProvider({ children }: { children: ReactNode }) {
       redeemCustomReward,
       updateSemester,
       applyRestoredSaveAndSemester,
+      updateGatekeeperSave,
       reloadSave,
     ],
   );

@@ -22,6 +22,7 @@ import { PlanningProvider } from "@/app/context/planning-context";
 import { StudyDataProvider } from "@/app/context/study-data-context";
 import { SystemArchitectProvider } from "@/app/context/system-architect-context";
 import { SystemConsoleSyncProvider } from "@/app/context/system-console-sync-context";
+import { SystemGatekeeperProvider } from "@/app/context/system-gatekeeper-context";
 import { SystemHunterProvider } from "@/app/context/system-hunter-context";
 import { SystemQuestsProvider } from "@/app/context/system-quests-context";
 import { SystemSettingsProvider } from "@/app/context/system-settings-context";
@@ -161,31 +162,33 @@ export default function RootLayout() {
             <SystemHunterProvider>
               <SystemQuestsProvider>
                 <SystemVaultProvider>
-                  <NezuCommandPoller />
-                  <SystemArchitectProvider>
-                    <SystemConsoleSyncProvider>
-                      <GateModalProvider>
-                        <StudyDataProvider>
-                          <PlanningProvider>
-                            <Stack
-                              screenOptions={{
-                                headerShown: false,
-                                contentStyle: { backgroundColor: SYSTEM_COLORS.void },
-                              }}
-                            >
-                              <Stack.Screen name="(tabs)" />
-                              <Stack.Screen name="dev/gallery" />
-                              <Stack.Screen name="setup" />
-                              <Stack.Screen name="oauth/callback" />
-                              <Stack.Screen name="resource-viewer" />
-                              <Stack.Screen name="subject/[subjectId]" />
-                            </Stack>
-                            <StatusBar style="light" backgroundColor={SYSTEM_COLORS.void} />
-                          </PlanningProvider>
-                        </StudyDataProvider>
-                      </GateModalProvider>
-                    </SystemConsoleSyncProvider>
-                  </SystemArchitectProvider>
+                  <SystemGatekeeperProvider>
+                    <NezuCommandPoller />
+                    <SystemArchitectProvider>
+                      <SystemConsoleSyncProvider>
+                        <GateModalProvider>
+                          <StudyDataProvider>
+                            <PlanningProvider>
+                              <Stack
+                                screenOptions={{
+                                  headerShown: false,
+                                  contentStyle: { backgroundColor: SYSTEM_COLORS.void },
+                                }}
+                              >
+                                <Stack.Screen name="(tabs)" />
+                                <Stack.Screen name="dev/gallery" />
+                                <Stack.Screen name="setup" />
+                                <Stack.Screen name="oauth/callback" />
+                                <Stack.Screen name="resource-viewer" />
+                                <Stack.Screen name="subject/[subjectId]" />
+                              </Stack>
+                              <StatusBar style="light" backgroundColor={SYSTEM_COLORS.void} />
+                            </PlanningProvider>
+                          </StudyDataProvider>
+                        </GateModalProvider>
+                      </SystemConsoleSyncProvider>
+                    </SystemArchitectProvider>
+                  </SystemGatekeeperProvider>
                 </SystemVaultProvider>
               </SystemQuestsProvider>
             </SystemHunterProvider>

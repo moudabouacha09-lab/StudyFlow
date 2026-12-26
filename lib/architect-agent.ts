@@ -236,6 +236,7 @@ export async function runArchitectTurn(
     weeklyMinutesByModule: input.store.getWeeklyMinutesByModule(),
     vaultFiles: input.store.getVaultFiles(),
     customReminders: input.store.getCustomReminders(),
+    gatekeeper: input.store.getGatekeeperState?.() ?? null,
     nowMs,
     tz,
   });

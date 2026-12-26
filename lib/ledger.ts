@@ -22,6 +22,7 @@ export const LEDGER_SOURCES = [
   "shadow_arise",
   "custom_reward_purchase",
   "penalty_ignored",
+  "gatekeeper_pass",
   "manual_adjustment",
   "undo",
 ] as const;

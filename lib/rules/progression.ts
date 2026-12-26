@@ -27,13 +27,14 @@ import {
   type LedgerEntry,
   type LedgerSource,
 } from "../ledger";
-import type {
-  ActiveGateState,
-  BossTrophyV2,
-  CoreStatKey,
-  RecordedStudySession,
-  StudySessionType,
-  SystemSaveV2,
+import {
+  recomputeDerivedPlayerFields,
+  type ActiveGateState,
+  type BossTrophyV2,
+  type CoreStatKey,
+  type RecordedStudySession,
+  type StudySessionType,
+  type SystemSaveV2,
 } from "../save-schema";
 import {
   calculateDailyQuestSetRewards,
@@ -393,6 +394,87 @@ export function applyGoldSpend(
   };
 
   return { ok: true, save: nextSave, goldSpent: safeAmount, ledgerEntry };
+}
+
+export type XpSpendResult =
+  | {
+      ok: true;
+      save: SystemSaveV2;
+      xpSpent: number;
+      ledgerEntry: LedgerEntry | null;
+    }
+  | {
+      ok: false;
+      reason: "INSUFFICIENT_XP" | "DUPLICATE_TRANSACTION";
+      cost: number;
+      availableXP: number;
+      shortfall: number;
+    };
+
+export function applyXpSpend(
+  save: SystemSaveV2,
+  amount: number,
+  source: LedgerSource,
+  nowMs: number,
+  options?: {
+    refId?: string;
+    note?: string;
+    ledgerEntryId?: string;
+    idempotencyKey?: string;
+  },
+): XpSpendResult {
+  const safeNow = assertValidTimestamp(nowMs);
+  const safeAmount =
+    typeof amount === "number" && Number.isFinite(amount)
+      ? Math.max(0, Math.floor(amount))
+      : 0;
+
+  const entryId = options?.idempotencyKey ?? options?.ledgerEntryId;
+  if (entryId && save.ledger.some((entry) => entry.id === entryId)) {
+    return {
+      ok: false,
+      reason: "DUPLICATE_TRANSACTION",
+      cost: safeAmount,
+      availableXP: save.player.totalXP,
+      shortfall: 0,
+    };
+  }
+
+  if (save.player.totalXP < safeAmount) {
+    return {
+      ok: false,
+      reason: "INSUFFICIENT_XP",
+      cost: safeAmount,
+      availableXP: save.player.totalXP,
+      shortfall: safeAmount - save.player.totalXP,
+    };
+  }
+
+  if (safeAmount === 0) {
+    return { ok: true, save, xpSpent: 0, ledgerEntry: null };
+  }
+
+  const ledgerEntry = createLedgerEntry({
+    id: nextDeterministicEntryId(save.ledger, "xp", source, safeNow, entryId),
+    currency: "xp",
+    source,
+    amount: -safeAmount,
+    time: safeNow,
+    refId: options?.refId,
+    note: options?.note,
+  });
+
+  const nextSave = recomputeDerivedPlayerFields({
+    ...save,
+    updatedAt: safeNow,
+    player: {
+      ...save.player,
+      totalXP: save.player.totalXP - safeAmount,
+    },
+    ledger: appendLedgerEntry(save.ledger, ledgerEntry),
+  });
+
+  return { ok: true, save: nextSave, xpSpent: safeAmount, ledgerEntry };
 }
 
 // ── Core Stats & Skills ──────────────────────────────────────────────────

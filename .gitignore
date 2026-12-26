@@ -7,6 +7,8 @@ node_modules/
 android/.gradle/
 android/app/build/
 android/build/
+modules/*/android/build/
+modules/*/android/.gradle/
 .android-local/
 .kotlin/
 .cache/

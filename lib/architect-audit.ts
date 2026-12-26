@@ -21,10 +21,12 @@ import {
 import type { CustomSystemReminder } from "./notification-planner";
 import type { HabitItem, SystemQuestsState, WeeklyGoalItem } from "./quests-model";
 import { getLocalDateParts, type TimeContext } from "./rules/time";
+import type { PassEligibilityResult } from "./gatekeeper-rules";
 import {
   CORE_STAT_KEYS,
   type BossRaid,
   type CoreStatKey,
+  type GatekeeperSaveState,
   type SystemSaveV2,
 } from "./save-schema";
 import type { ArchitectMode } from "./settings-model";
@@ -54,7 +56,8 @@ export type ArchitectToolName =
   | "manageCurriculum"
   | "manageHunterState"
   | "manageSpaceVault"
-  | "scheduleSystemNotification";
+  | "scheduleSystemNotification"
+  | "resolveGatekeeperPass";
 
 export type ArchitectPermission = "free" | "write" | "confirm_always";
 
@@ -113,6 +116,7 @@ const VALID_TOOLS = new Set<string>([
   "manageHunterState",
   "manageSpaceVault",
   "scheduleSystemNotification",
+  "resolveGatekeeperPass",
 ]);
 
 const VALID_SOURCES = new Set<string>([
@@ -187,6 +191,8 @@ export function getToolPermission(
     case "manageCurriculum":
     case "manageHunterState":
       return "confirm_always";
+    case "resolveGatekeeperPass":
+      return args.decision === "hold" ? "free" : "confirm_always";
     case "manageQuests":
     case "manageHabits":
     case "scheduleSystemNotification":
@@ -344,6 +350,19 @@ export interface ArchitectLiveStore {
   createCustomReminder(reminder: CustomSystemReminder): Promise<{ ok: boolean; error?: string }>;
   cancelCustomReminder(reminderId: string): Promise<{ ok: boolean; error?: string }>;
   restoreCustomReminder(reminderId: string): Promise<{ ok: boolean; error?: string }>;
+
+  // Optional Gatekeeper hooks (deterministic PASS/HOLD negotiation; AI cannot waive ceilings)
+  getGatekeeperState?: () => GatekeeperSaveState;
+  evaluateGatekeeperPass?: (input: {
+    packageName: string;
+    requestedMinutes?: number;
+  }) => PassEligibilityResult;
+  grantGatekeeperPass?: (input: {
+    packageName: string;
+    requestedMinutes?: number;
+    reason?: string;
+  }) => Promise<{ ok: boolean; summary?: string; error?: string }>;
+  recordGatekeeperHold?: (packageName: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const STAT_SET = new Set<string>(CORE_STAT_KEYS);
@@ -1354,6 +1373,84 @@ export function planToolMutation(
     return { ok: false, error: `Unsupported scheduleSystemNotification operation "${op}".` };
   }
 
+  if (tool === "resolveGatekeeperPass") {
+    const decision = String(args.decision ?? "");
+    const pkg = typeof args.packageName === "string" ? args.packageName.trim() : "";
+    if (!pkg) {
+      return { ok: false, error: "packageName is required." };
+    }
+    const reason = typeof args.reason === "string" ? args.reason.trim().slice(0, 160) : "";
+
+    if (decision === "hold") {
+      return {
+        ok: true,
+        summary: `HOLD enforced for ${pkg}`,
+        diffRows: [
+          { label: "App", before: pkg, after: "HOLD (stay blocked)" },
+          ...(reason ? [{ label: "Reason", before: "—", after: reason }] : []),
+        ],
+        destructive: false,
+        before: { kind: "gatekeeper_hold", packageName: pkg },
+        after: { kind: "gatekeeper_hold", packageName: pkg, held: true },
+        normalizedArgs: { decision: "hold", packageName: pkg, reason },
+      };
+    }
+
+    if (decision === "pass") {
+      if (!store.evaluateGatekeeperPass) {
+        return { ok: false, error: "Gatekeeper is unavailable in this environment." };
+      }
+      const reqMins =
+        typeof args.requestedMinutes === "number" && Number.isFinite(args.requestedMinutes)
+          ? Math.floor(args.requestedMinutes)
+          : undefined;
+      const eligibility = store.evaluateGatekeeperPass({
+        packageName: pkg,
+        requestedMinutes: reqMins,
+      });
+      if (!eligibility.eligible) {
+        return { ok: false, error: eligibility.message };
+      }
+      const costText =
+        eligibility.costMode === "none"
+          ? "Free"
+          : eligibility.costMode === "micro_quest"
+            ? `${eligibility.costAmount}m micro-quest`
+            : `${eligibility.costAmount} ${eligibility.costMode.toUpperCase()}`;
+      return {
+        ok: true,
+        summary: `Grant ${eligibility.grantedMinutes}m PASS for ${pkg} (${costText}${eligibility.clamped ? ", clamped" : ""})`,
+        diffRows: [
+          { label: "App", before: "Blocked", after: `PASS ${eligibility.grantedMinutes} min` },
+          { label: "Cost", before: "—", after: costText },
+          {
+            label: "Expires",
+            before: "—",
+            after: new Date(eligibility.expiresAt).toLocaleTimeString(),
+          },
+          ...(reason ? [{ label: "Reason", before: "—", after: reason }] : []),
+        ],
+        destructive: false,
+        before: { kind: "gatekeeper_pass", packageName: pkg, active: false },
+        after: {
+          kind: "gatekeeper_pass",
+          packageName: pkg,
+          active: true,
+          grantedMinutes: eligibility.grantedMinutes,
+          expiresAt: eligibility.expiresAt,
+        },
+        normalizedArgs: {
+          decision: "pass",
+          packageName: pkg,
+          requestedMinutes: eligibility.grantedMinutes,
+          reason,
+        },
+      };
+    }
+
+    return { ok: false, error: `Unsupported resolveGatekeeperPass decision "${decision}".` };
+  }
+
   return { ok: false, error: `Tool "${tool}" is not a write tool.` };
 }
 
@@ -1488,6 +1585,31 @@ export async function executePlannedToolMutation(
     }
     if (op === "cancel") {
       return normalizeStoreOutcome(await store.cancelCustomReminder(String(normalizedArgs.reminderId)));
+    }
+  }
+
+  if (tool === "resolveGatekeeperPass") {
+    const decision = String(normalizedArgs.decision ?? "");
+    const pkg = String(normalizedArgs.packageName ?? "");
+    if (decision === "hold") {
+      if (!store.recordGatekeeperHold) {
+        return { ok: false, error: "Gatekeeper is unavailable in this environment." };
+      }
+      return normalizeStoreOutcome(await store.recordGatekeeperHold(pkg));
+    }
+    if (decision === "pass") {
+      if (!store.grantGatekeeperPass) {
+        return { ok: false, error: "Gatekeeper is unavailable in this environment." };
+      }
+      const res = await store.grantGatekeeperPass({
+        packageName: pkg,
+        requestedMinutes:
+          typeof normalizedArgs.requestedMinutes === "number"
+            ? normalizedArgs.requestedMinutes
+            : undefined,
+        reason: typeof normalizedArgs.reason === "string" ? normalizedArgs.reason : undefined,
+      });
+      return normalizeStoreOutcome(res);
     }
   }
 

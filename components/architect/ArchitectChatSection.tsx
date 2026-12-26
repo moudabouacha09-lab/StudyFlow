@@ -3,11 +3,9 @@ import { useRouter, type Href } from "expo-router";
 import React, { useState } from "react";
 import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
 
-import {
-  useSystemArchitect,
-  type ArchitectChatMessage,
-} from "@/app/context/system-architect-context";
+import { useSystemArchitect, type ArchitectChatMessage } from "@/app/context/system-architect-context";
 import { useSystemConsoleSync } from "@/app/context/system-console-sync-context";
+import { useSystemGatekeeper } from "@/app/context/system-gatekeeper-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import { useSystemVault } from "@/app/context/system-vault-context";
 import {
@@ -47,6 +45,14 @@ export function ArchitectChatSection({
     dismissPendingConsoleCommand,
   } = useSystemConsoleSync();
   const {
+    state: gkState,
+    pendingPassNegotiation,
+    clearPendingPassNegotiation,
+    getPassPreview,
+    requestPass,
+    recordHold,
+  } = useSystemGatekeeper();
+  const {
     messages,
     isStreaming,
     streamingText,
@@ -61,10 +67,17 @@ export function ArchitectChatSection({
   } = useSystemArchitect();
 
   const [input, setInput] = useState("");
+  const [passReason, setPassReason] = useState("");
   const [activeProposal, setActiveProposal] = useState<ArchitectToolProposal | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const canCallGemini = !isOffline && keyStatus.hasPrimaryKey;
+  const passPreview = pendingPassNegotiation
+    ? getPassPreview(pendingPassNegotiation.packageName)
+    : null;
+  const blockedEntry = pendingPassNegotiation
+    ? gkState.blocklist.find((b) => b.packageName === pendingPassNegotiation.packageName)
+    : undefined;
 
   const handleSend = async () => {
     const trimmed = input.trim();
@@ -193,6 +206,117 @@ export function ArchitectChatSection({
 
   return (
     <View style={styles.container}>
+      {/* Active Gatekeeper PASS / HOLD Negotiation Card */}
+      {pendingPassNegotiation && passPreview ? (
+        <SystemWindow
+          tone="crimson"
+          showSystemTag
+          title={`Gatekeeper PASS Request: ${pendingPassNegotiation.appLabel}`}
+        >
+          <View style={styles.windowBody}>
+            <SystemText variant="caption" color={SYSTEM_COLORS.text2} tabular>
+              {`${pendingPassNegotiation.packageName} · Daily limit: ${
+                blockedEntry
+                  ? blockedEntry.dailyLimitMinutes > 0
+                    ? `${blockedEntry.dailyLimitMinutes} min`
+                    : "Always locked"
+                  : gkState.mode === "allowlist"
+                    ? "Allowlist mode"
+                    : "Manual lock"
+              } · Passes left: ${passPreview.passesRemainingToday}/3 (Global ${passPreview.globalPassesRemainingToday}/6)`}
+            </SystemText>
+            <SystemText variant="caption" color={SYSTEM_COLORS.text1} tabular>
+              {passPreview.cooldownRemainingMs > 0
+                ? `Cooldown active: wait ${Math.ceil(passPreview.cooldownRemainingMs / 60_000)} min. AI cannot waive cooldowns or ceilings.`
+                : passPreview.durationMinutes > 0
+                  ? `Next eligible PASS: ${passPreview.durationMinutes} min · Cost: ${
+                      passPreview.costMode === "micro_quest"
+                        ? `${passPreview.costAmount}m recent focus session`
+                        : `${passPreview.costAmount} ${passPreview.costMode.toUpperCase()}`
+                    }`
+                  : "Daily PASS ceiling reached. HOLD until tomorrow."}
+            </SystemText>
+            <TextInput
+              value={passReason}
+              onChangeText={setPassReason}
+              placeholder="State concrete reason (sent to Architect if negotiating)..."
+              placeholderTextColor={SYSTEM_COLORS.text3}
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={styles.passInput}
+            />
+            <View style={styles.btnRow}>
+              <SystemButton
+                label="HOLD — Back to Quest"
+                icon="shield-check-outline"
+                variant="primary"
+                style={styles.flexBtn}
+                onPress={() => {
+                  const pkg = pendingPassNegotiation.packageName;
+                  void recordHold(pkg).then(() => {
+                    setPassReason("");
+                    triggerFeedback("confirm");
+                    onNotice(`HOLD enforced for ${pendingPassNegotiation.appLabel}.`);
+                  });
+                }}
+              />
+              <SystemButton
+                label={
+                  passPreview.durationMinutes > 0
+                    ? `Self-Paid ${passPreview.durationMinutes}m`
+                    : "Ceiling Reached"
+                }
+                variant="secondary"
+                disabled={passPreview.durationMinutes <= 0 || passPreview.cooldownRemainingMs > 0}
+                style={styles.flexBtn}
+                onPress={() => {
+                  void requestPass({
+                    packageName: pendingPassNegotiation.packageName,
+                    grantedBy: "self_paid",
+                    reason: passReason.trim() || "Self-paid PASS",
+                  }).then((res) => {
+                    if (!res.ok) {
+                      onNotice(res.message);
+                      return;
+                    }
+                    setPassReason("");
+                    triggerFeedback("confirm");
+                    onNotice(
+                      `PASS granted: ${pendingPassNegotiation.appLabel} for ${res.pass.durationMinutes}m.`,
+                    );
+                  });
+                }}
+              />
+            </View>
+            <View style={styles.btnRow}>
+              <SystemButton
+                label={canCallGemini ? "Ask Architect (Gemini)" : "Architect Offline"}
+                icon="message-text-outline"
+                variant="secondary"
+                disabled={!canCallGemini || isStreaming}
+                style={styles.flexBtn}
+                onPress={() => {
+                  const reasonText =
+                    passReason.trim() || "I want to open this app briefly.";
+                  const prompt = `Gatekeeper PASS request for ${pendingPassNegotiation.appLabel} (${pendingPassNegotiation.packageName}). My reason: "${reasonText}". Evaluate honestly and call resolveGatekeeperPass with decision='hold' or decision='pass'. Remember you cannot waive ceilings, cooldowns, or cost.`;
+                  setPassReason("");
+                  void sendPrompt(prompt, null).then((res) => {
+                    if (!res.ok && res.error) onNotice(res.error);
+                  });
+                }}
+              />
+              <SystemButton
+                label="Dismiss"
+                variant="secondary"
+                onPress={() => {
+                  setPassReason("");
+                  clearPendingPassNegotiation();
+                }}
+              />
+            </View>
+          </View>
+        </SystemWindow>
+      ) : null}
+
       {/* One-time Gemini free-tier privacy notice (SPEC-v2 §8.2) */}
       {!settings.architectPrivacyAcknowledged ? (
         <SystemWindow tone="gold" showSystemTag title="Privacy Notice">
@@ -581,5 +705,16 @@ const styles = StyleSheet.create({
     fontFamily: SYSTEM_FONTS.bodyRegular,
     fontSize: 15,
     textAlignVertical: "top",
+  },
+  passInput: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderColor: SYSTEM_COLORS.divider,
+    backgroundColor: SYSTEM_COLORS.void,
+    color: SYSTEM_COLORS.text1,
+    paddingHorizontal: SYSTEM_SPACING.sm + 4,
+    paddingVertical: SYSTEM_SPACING.xs + 4,
+    fontFamily: SYSTEM_FONTS.bodyRegular,
+    fontSize: 14,
   },
 });

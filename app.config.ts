@@ -134,6 +134,7 @@ const config: ExpoConfig = {
         },
       },
     ],
+    "./plugins/withSystemGatekeeper",
   ],
   experiments: {
     typedRoutes: true,

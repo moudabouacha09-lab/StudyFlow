@@ -8,7 +8,7 @@ import type { CustomSystemReminder } from "./notification-planner";
 import { computeDailyPreparationStatus, type SystemQuestsState } from "./quests-model";
 import { hasActivePenaltyQuest } from "./rules/penalties";
 import { getLocalDateParts, type TimeContext } from "./rules/time";
-import type { SystemSaveV2 } from "./save-schema";
+import type { GatekeeperSaveState, SystemSaveV2 } from "./save-schema";
 import { selectStatusBanner } from "./status-banner";
 import {
   computeModuleCurrentAverage,
@@ -22,6 +22,7 @@ export const ARCHITECT_SYSTEM_PROMPT = [
   "Greetings and questions: reply in text only. Do NOT call any tool.",
   "Call a write tool ONLY when the user explicitly asks to create/edit/archive something or set a target/reminder. Suggesting a next step is done in words, never by calling a tool.",
   "Always end with a short text reply to the user, including after a tool call.",
+  "Gatekeeper PASS negotiation: when the user asks to unlock a blocked app, ask or evaluate their concrete reason briefly. Prefer decision='hold' for vague browsing/boredom. Call resolveGatekeeperPass with decision='pass' only for a clear, bounded need. Never claim you can waive hard daily ceilings, diminishing limits (10->5->3m), escalating cooldowns, or pass costs.",
   "Tone rule: never insult, shame, or guilt the student — even when a Penalty Quest is active.",
   "Scope limits: you have NO tool to complete quests, complete habits, log study sessions, buy items, arise shadows, or modify XP, gold, level, rank, or the ledger.",
   "When the user wants to log study or claim rewards, guide them to the local form or Gate modal.",
@@ -134,6 +135,17 @@ export type CompactSystemStateSummary = {
     title: string;
     triggerAtIso: string;
   }>;
+  gatekeeper?: {
+    mode: string;
+    costMode: string;
+    blockedCount: number;
+    allowlistCount: number;
+    passesToday: number;
+    passMinutesToday: number;
+    holdsToday: number;
+    disciplineStreak: number;
+    activePassCount: number;
+  };
 };
 
 export function buildCompactSystemStateSummary(input: {
@@ -143,6 +155,7 @@ export function buildCompactSystemStateSummary(input: {
   weeklyMinutesByModule: Record<string, number>;
   vaultFiles: readonly VaultFileEntry[];
   customReminders: readonly CustomSystemReminder[];
+  gatekeeper?: GatekeeperSaveState | null;
   nowMs: number;
   tz?: TimeContext;
 }): CompactSystemStateSummary {
@@ -153,6 +166,7 @@ export function buildCompactSystemStateSummary(input: {
     weeklyMinutesByModule,
     vaultFiles,
     customReminders,
+    gatekeeper,
     nowMs,
     tz,
   } = input;
@@ -307,5 +321,22 @@ export function buildCompactSystemStateSummary(input: {
       recentFiles,
     },
     reminders: activeReminders,
+    ...(gatekeeper
+      ? {
+          gatekeeper: {
+            mode: gatekeeper.mode,
+            costMode: gatekeeper.costMode,
+            blockedCount: gatekeeper.blocklist.length,
+            allowlistCount: gatekeeper.allowlist.length,
+            passesToday: gatekeeper.today.passesGranted,
+            passMinutesToday: gatekeeper.today.passMinutesGranted,
+            holdsToday: gatekeeper.today.holds,
+            disciplineStreak: gatekeeper.disciplineStreak,
+            activePassCount: Object.values(gatekeeper.activePasses).filter(
+              (p) => p.expiresAt > nowMs,
+            ).length,
+          },
+        }
+      : {}),
   };
 }

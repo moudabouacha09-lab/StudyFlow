@@ -48,6 +48,7 @@ import {
   type NotificationPermissionState,
 } from "@/lib/system-notifications";
 import type { VaultFileEntry } from "@/lib/vault-model";
+import { useSystemGatekeeper } from "./system-gatekeeper-context";
 import { useSystemHunter } from "./system-hunter-context";
 import { useSystemQuests } from "./system-quests-context";
 import { useSystemSettings } from "./system-settings-context";
@@ -147,6 +148,7 @@ export function SystemArchitectProvider({ children }: { children: ReactNode }) {
   const hunter = useSystemHunter();
   const quests = useSystemQuests();
   const vault = useSystemVault();
+  const gatekeeper = useSystemGatekeeper();
   const { settings, isOffline, triggerFeedback } = useSystemSettings();
 
   const [isReady, setIsReady] = useState(false);
@@ -417,8 +419,35 @@ export function SystemArchitectProvider({ children }: { children: ReactNode }) {
         await persistReminders(next);
         return { ok: true };
       },
+
+      getGatekeeperState: () => gatekeeper.getGatekeeperSnapshot(),
+      evaluateGatekeeperPass: ({ packageName, requestedMinutes }) =>
+        gatekeeper.evaluatePass({
+          packageName,
+          requestedMinutes,
+          grantedBy: "architect",
+        }),
+      grantGatekeeperPass: async ({ packageName, requestedMinutes, reason }) => {
+        const res = await gatekeeper.requestPass({
+          packageName,
+          requestedMinutes,
+          grantedBy: "architect",
+          reason,
+        });
+        if (!res.ok) {
+          return { ok: false, error: res.message };
+        }
+        return {
+          ok: true,
+          summary: `PASS granted: ${packageName} (${res.pass.durationMinutes}m)`,
+        };
+      },
+      recordGatekeeperHold: async (packageName) => {
+        await gatekeeper.recordHold(packageName);
+        return { ok: true };
+      },
     };
-  }, [hunter, persistReminders, quests, vault]);
+  }, [gatekeeper, hunter, persistReminders, quests, vault]);
 
   // ── 48-hour rolling local notification scheduler ───────────────────────
 

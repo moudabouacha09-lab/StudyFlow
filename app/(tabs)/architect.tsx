@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useSystemArchitect } from "@/app/context/system-architect-context";
+import { useSystemGatekeeper } from "@/app/context/system-gatekeeper-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import { useSystemToast } from "@/app/context/system-toast-context";
 import { useSystemVault } from "@/app/context/system-vault-context";
@@ -21,13 +22,35 @@ import {
 type ArchitectSubTab = "chat" | "local" | "audit";
 
 export default function ArchitectScreen() {
-  const params = useLocalSearchParams<{ vaultFileId?: string; section?: string }>();
+  const params = useLocalSearchParams<{
+    vaultFileId?: string;
+    section?: string;
+    passRequest?: string;
+    appLabel?: string;
+  }>();
   const { isOffline, settings, triggerFeedback } = useSystemSettings();
   const { showToast } = useSystemToast();
   const { setStagedArchitectFile } = useSystemVault();
+  const { setPendingPassNegotiation } = useSystemGatekeeper();
   const { auditLog, pendingProposals, keyStatus } = useSystemArchitect();
 
   const [subTab, setSubTab] = useState<ArchitectSubTab>("chat");
+
+  useEffect(() => {
+    if (typeof params.passRequest === "string" && params.passRequest.trim()) {
+      const pkg = params.passRequest.trim();
+      const label =
+        typeof params.appLabel === "string" && params.appLabel.trim()
+          ? params.appLabel.trim()
+          : pkg;
+      setPendingPassNegotiation({
+        packageName: pkg,
+        appLabel: label,
+        requestedAt: Date.now(),
+      });
+      setSubTab("chat");
+    }
+  }, [params.passRequest, params.appLabel, setPendingPassNegotiation]);
 
   useEffect(() => {
     if (typeof params.vaultFileId === "string" && params.vaultFileId.trim()) {

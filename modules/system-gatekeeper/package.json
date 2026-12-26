@@ -1,0 +1,7 @@
+{
+  "name": "system-gatekeeper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Expo Android native module for THE SYSTEM Gatekeeper app-lock (AccessibilityService + UsageStatsManager + Lock Activity + Overlay fallback).",
+  "main": "index.ts"
+}

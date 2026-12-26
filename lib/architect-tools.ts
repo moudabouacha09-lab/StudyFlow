@@ -177,7 +177,7 @@ export function createArchitectTools(
   return {
     readSystemState: tool({
       description:
-        "Read a compact summary of today's progress, level, rank, gold, active quests, habits, boss raids, S1 modules, vault counts, and custom reminders. Free read-only tool.",
+        "Read a compact summary of today's progress, level, rank, gold, active quests, habits, boss raids, S1 modules, vault counts, custom reminders, and Gatekeeper app-lock status. Free read-only tool.",
       inputSchema: z.object({
         focus: z
           .enum(["all", "today", "quests", "curriculum", "vault", "reminders"])
@@ -192,6 +192,7 @@ export function createArchitectTools(
           weeklyMinutesByModule: deps.store.getWeeklyMinutesByModule(),
           vaultFiles: deps.store.getVaultFiles(),
           customReminders: deps.store.getCustomReminders(),
+          gatekeeper: deps.store.getGatekeeperState?.() ?? null,
           nowMs: deps.store.getNowMs(),
           tz: deps.store.getTz(),
         });
@@ -362,6 +363,38 @@ export function createArchitectTools(
           input as Record<string, unknown>,
           deps,
         ),
+    }),
+
+    resolveGatekeeperPass: tool({
+      description:
+        "Resolve a blocked app PASS request with deterministic Gatekeeper rules. 'pass' ALWAYS requires user confirmation and enforces diminishing durations (10->5->3 min), escalating cooldowns, hard daily ceilings, and gold/XP/micro-quest cost — AI CANNOT waive them. 'hold' records that the Hunter chose to stay locked.",
+      inputSchema: z.object({
+        decision: z.enum(["pass", "hold"]),
+        packageName: z.string().min(1),
+        requestedMinutes: z.number().int().positive().max(15).optional(),
+        reason: z.string().max(160).optional(),
+      }),
+      execute: async (input) => {
+        if (input.decision === "hold" && deps.store.recordGatekeeperHold) {
+          await deps.store.recordGatekeeperHold(input.packageName);
+          deps.onToolEvent?.({
+            tool: "resolveGatekeeperPass",
+            status: "executed",
+            summary: `HOLD recorded for ${input.packageName}`,
+          });
+          return {
+            ok: true,
+            status: "hold_enforced",
+            packageName: input.packageName,
+            note: "App remains blocked. Guide the Hunter back to their active quest.",
+          };
+        }
+        return handleWriteTool(
+          "resolveGatekeeperPass",
+          input as Record<string, unknown>,
+          deps,
+        );
+      },
     }),
   };
 }
