@@ -1,6 +1,6 @@
 import "@/global.css";
 import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
-import { useFonts } from "expo-font";
+import * as Font from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -75,21 +75,36 @@ function applyGlobalTypography() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    [SYSTEM_FONTS.displayRegular]: require("../assets/fonts/ChakraPetch-Regular.ttf"),
-    [SYSTEM_FONTS.displayMedium]: require("../assets/fonts/ChakraPetch-Medium.ttf"),
-    [SYSTEM_FONTS.displaySemiBold]: require("../assets/fonts/ChakraPetch-SemiBold.ttf"),
-    [SYSTEM_FONTS.displayBold]: require("../assets/fonts/ChakraPetch-Bold.ttf"),
-    [SYSTEM_FONTS.bodyRegular]: require("../assets/fonts/IBMPlexSans-Regular.ttf"),
-    [SYSTEM_FONTS.bodyMedium]: require("../assets/fonts/IBMPlexSans-Medium.ttf"),
-    [SYSTEM_FONTS.bodySemiBold]: require("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-    [SYSTEM_FONTS.bodyBold]: require("../assets/fonts/IBMPlexSans-Bold.ttf"),
-    [SYSTEM_FONTS.arabicRegular]: require("../assets/fonts/Cairo-Regular.ttf"),
-    [SYSTEM_FONTS.arabicSemiBold]: require("../assets/fonts/Cairo-SemiBold.ttf"),
-    [SYSTEM_FONTS.arabicBold]: require("../assets/fonts/Cairo-Bold.ttf"),
-    ...MaterialIcons.font,
-    ...MaterialCommunityIcons.font,
-  });
+  const [fontsLoaded, setFontsLoaded] = useState(false);
+  const [fontError, setFontError] = useState<Error | null>(null);
+  useEffect(() => {
+    let alive = true;
+    // Load each font separately: one bad file must not kill all fonts + icon fonts.
+    const entries: [string, unknown][] = [
+      ...Object.entries(MaterialCommunityIcons.font),
+      ...Object.entries(MaterialIcons.font),
+      [SYSTEM_FONTS.displayRegular, require("../assets/fonts/ChakraPetch-Regular.ttf")],
+      [SYSTEM_FONTS.displayMedium, require("../assets/fonts/ChakraPetch-Medium.ttf")],
+      [SYSTEM_FONTS.displaySemiBold, require("../assets/fonts/ChakraPetch-SemiBold.ttf")],
+      [SYSTEM_FONTS.displayBold, require("../assets/fonts/ChakraPetch-Bold.ttf")],
+      [SYSTEM_FONTS.bodyRegular, require("../assets/fonts/IBMPlexSans-Regular.ttf")],
+      [SYSTEM_FONTS.bodyMedium, require("../assets/fonts/IBMPlexSans-Medium.ttf")],
+      [SYSTEM_FONTS.bodySemiBold, require("../assets/fonts/IBMPlexSans-SemiBold.ttf")],
+      [SYSTEM_FONTS.bodyBold, require("../assets/fonts/IBMPlexSans-Bold.ttf")],
+      [SYSTEM_FONTS.arabicRegular, require("../assets/fonts/Cairo-Regular.ttf")],
+      [SYSTEM_FONTS.arabicSemiBold, require("../assets/fonts/Cairo-SemiBold.ttf")],
+      [SYSTEM_FONTS.arabicBold, require("../assets/fonts/Cairo-Bold.ttf")],
+    ];
+    void Promise.allSettled(
+      entries.map(([name, source]) => Font.loadAsync({ [name]: source as never })),
+    ).then((results) => {
+      if (!alive) return;
+      const failed = results.filter((r) => r.status === "rejected");
+      if (failed.length) console.warn("[SYSTEM] fonts failed:", failed.length);
+      setFontsLoaded(true);
+    }).catch((e) => { if (alive) setFontError(e as Error); });
+    return () => { alive = false; };
+  }, []);
   const [canRenderApp, setCanRenderApp] = useState(false);
 
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;

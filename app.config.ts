@@ -93,7 +93,24 @@ const config: ExpoConfig = {
   ],
   plugins: [
     "expo-router",
-    "expo-font",
+    [
+      "expo-font",
+      {
+        fonts: [
+          "./assets/fonts/ChakraPetch-Regular.ttf",
+          "./assets/fonts/ChakraPetch-Medium.ttf",
+          "./assets/fonts/ChakraPetch-SemiBold.ttf",
+          "./assets/fonts/ChakraPetch-Bold.ttf",
+          "./assets/fonts/IBMPlexSans-Regular.ttf",
+          "./assets/fonts/IBMPlexSans-Medium.ttf",
+          "./assets/fonts/IBMPlexSans-SemiBold.ttf",
+          "./assets/fonts/IBMPlexSans-Bold.ttf",
+          "./assets/fonts/Cairo-Regular.ttf",
+          "./assets/fonts/Cairo-SemiBold.ttf",
+          "./assets/fonts/Cairo-Bold.ttf",
+        ],
+      },
+    ],
     [
       "expo-notifications",
       {

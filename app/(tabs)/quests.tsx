@@ -322,12 +322,14 @@ export default function QuestsScreen() {
           <SystemText variant="title" weight="bold">
             QUESTS
           </SystemText>
+          {penaltyActive || activeGate ? null : (
           <SystemButton
-            label={activeGate ? "Open Gate" : "Enter Gate"}
+            label="Enter Gate"
             icon="door-open"
-            variant={activeGate ? "primary" : "secondary"}
-            onPress={() => (activeGate ? openActiveGate() : openGateSetup())}
+            variant="secondary"
+            onPress={() => openGateSetup()}
           />
+          )}
         </View>
 
         {penaltySkipNotice ? (
@@ -397,6 +399,7 @@ export default function QuestsScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
                 onPress={() => {
+                  if (active) return;
                   triggerFeedback("tab_change");
                   setSubTab(tab.id);
                 }}

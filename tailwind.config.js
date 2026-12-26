@@ -22,6 +22,11 @@ module.exports = {
   theme: {
     extend: {
       colors: tailwindColors,
+      fontFamily: {
+        display: ['ChakraPetch-Bold'],
+        body: ['IBMPlexSans-Regular'],
+        arabic: ['Cairo-Regular'],
+      },
     },
   },
   plugins: [

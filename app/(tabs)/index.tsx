@@ -248,6 +248,38 @@ export default function StatusScreen() {
           />
         </SystemWindow>
 
+        {/* 3. ONE PRIORITY BANNER */}
+        <Banner
+          tone={banner.tone}
+          badge={banner.badge}
+          title={banner.title}
+          body={banner.body}
+          ctaLabel={banner.ctaLabel}
+          onPress={() => {
+            if (banner.tone === "gate_running") {
+              openActiveGate();
+              return;
+            }
+            if (banner.tone === "penalty") {
+              openGateSetup({
+                isPenaltyGate: true,
+                durationMinutes: banner.suggestedMinutes ?? 30,
+                sessionType: "revision",
+              });
+              return;
+            }
+            const targetMod = banner.moduleId
+              ? semester.modules.find((m) => m.id === banner.moduleId)
+              : undefined;
+            openGateSetup({
+              moduleId: banner.moduleId,
+              subject: targetMod?.name,
+              durationMinutes: banner.suggestedMinutes ?? 45,
+              sessionType: banner.tone === "red_gate" ? "revision" : "td",
+            });
+          }}
+        />
+
         {/* 2. HERO: static sprite + equipped weapon + equipped shadow */}
         <View style={styles.heroStage}>
           <Pressable
@@ -259,7 +291,7 @@ export default function StatusScreen() {
               triggerFeedback("tap");
               router.push("/(tabs)/arsenal" as Href);
             }}
-            style={styles.equipBox}
+            style={[styles.equipBox, equippedWeapon ? null : styles.equipEmpty]}
           >
             <SystemText
               variant="caption"
@@ -318,7 +350,7 @@ export default function StatusScreen() {
             }}
             style={[
               styles.equipBox,
-              equippedShadow ? styles.shadowEquipBorder : null,
+              equippedShadow ? styles.shadowEquipBorder : styles.equipEmpty,
             ]}
           >
             <SystemText
@@ -356,38 +388,6 @@ export default function StatusScreen() {
             )}
           </Pressable>
         </View>
-
-        {/* 3. ONE PRIORITY BANNER */}
-        <Banner
-          tone={banner.tone}
-          badge={banner.badge}
-          title={banner.title}
-          body={banner.body}
-          ctaLabel={banner.ctaLabel}
-          onPress={() => {
-            if (banner.tone === "gate_running") {
-              openActiveGate();
-              return;
-            }
-            if (banner.tone === "penalty") {
-              openGateSetup({
-                isPenaltyGate: true,
-                durationMinutes: banner.suggestedMinutes ?? 30,
-                sessionType: "revision",
-              });
-              return;
-            }
-            const targetMod = banner.moduleId
-              ? semester.modules.find((m) => m.id === banner.moduleId)
-              : undefined;
-            openGateSetup({
-              moduleId: banner.moduleId,
-              subject: targetMod?.name,
-              durationMinutes: banner.suggestedMinutes ?? 45,
-              sessionType: banner.tone === "red_gate" ? "revision" : "td",
-            });
-          }}
-        />
 
         {/* 4. CORE STATS + allocation preview & confirm */}
         <View style={styles.section}>
@@ -754,6 +754,10 @@ const styles = StyleSheet.create({
     borderColor: SYSTEM_COLORS.violet,
     backgroundColor: SYSTEM_COLORS.violetDim,
   },
+  equipEmpty: {
+    borderStyle: "dashed",
+    borderColor: SYSTEM_COLORS.divider,
+  },
   equipLabel: {
     textAlign: "center",
   },
@@ -859,7 +863,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   moduleCellHalf: {
-    width: "48.6%",
+    flexBasis: "47%",
+    flexGrow: 1,
   },
   moduleCellFull: {
     width: "100%",

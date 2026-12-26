@@ -1,16 +1,16 @@
 /** @type {const} */
+// v2 SYSTEM tokens (constants/system-tokens.ts) — NativeWind must match native UI.
 const themeColors = {
-  primary: { light: '#4a6cf7', dark: '#4a6cf7' },
-  accent: { light: '#6c63ff', dark: '#6c63ff' },
-  accentDark: { light: '#1e2d6e', dark: '#1e2d6e' },
-  background: { light: '#080d1f', dark: '#080d1f' },
-  surface: { light: '#0d1433', dark: '#0d1433' },
-  foreground: { light: '#c8d4ff', dark: '#c8d4ff' },
-  muted: { light: '#6b7db3', dark: '#6b7db3' },
-  border: { light: '#1e2d6e', dark: '#1e2d6e' },
-  success: { light: '#30d158', dark: '#30d158' },
-  warning: { light: '#ffd60a', dark: '#ffd60a' },
-  error: { light: '#ff3b30', dark: '#ff3b30' },
+  primary: { light: '#00E5FF', dark: '#00E5FF' },
+  accent: { light: '#8B5CF6', dark: '#8B5CF6' },
+  accentDark: { light: '#2563EB', dark: '#2563EB' },
+  background: { light: '#03060E', dark: '#03060E' },
+  surface: { light: '#070E1F', dark: '#070E1F' },
+  foreground: { light: '#F0F6FF', dark: '#F0F6FF' },
+  muted: { light: '#94A8C8', dark: '#94A8C8' },
+  border: { light: 'rgba(148,168,200,0.14)', dark: 'rgba(148,168,200,0.14)' },
+  success: { light: '#10B981', dark: '#10B981' },
+  warning: { light: '#F5B731', dark: '#F5B731' },
+  error: { light: '#FF2A55', dark: '#FF2A55' },
 };
-
 module.exports = { themeColors };

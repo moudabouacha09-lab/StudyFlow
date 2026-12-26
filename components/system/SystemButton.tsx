@@ -40,6 +40,7 @@ export type SystemButtonProps = {
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  feedbackCue?: "tap" | "none";
 };
 
 type VariantPalette = {
@@ -87,6 +88,7 @@ export function SystemButton({
   accessibilityHint,
   style,
   testID,
+  feedbackCue = "tap",
 }: SystemButtonProps) {
   const { effectiveReduceMotion, triggerFeedback } = useSystemSettings();
   const [width, setWidth] = useState(0);
@@ -147,7 +149,7 @@ export function SystemButton({
   }));
 
   const borderColor = isDisabled ? SYSTEM_COLORS.text3 : palette.border;
-  const textColor = isDisabled ? SYSTEM_COLORS.text3 : palette.text;
+  const textColor = isDisabled ? SYSTEM_COLORS.text2 : palette.text;
   const iconColor =
     isDisabled
       ? SYSTEM_COLORS.text3
@@ -175,7 +177,7 @@ export function SystemButton({
       }}
       onPress={() => {
         if (isDisabled) return;
-        triggerFeedback("tap");
+        if (feedbackCue !== "none") triggerFeedback(feedbackCue);
         onPress();
       }}
       style={[
@@ -184,7 +186,7 @@ export function SystemButton({
           backgroundColor: isDisabled ? SYSTEM_COLORS.abyss : palette.bg,
           borderColor,
           alignSelf: fullWidth ? "stretch" : "flex-start",
-          opacity: isDisabled ? 0.65 : 1,
+          opacity: isDisabled ? 0.78 : 1,
         },
         style,
       ]}

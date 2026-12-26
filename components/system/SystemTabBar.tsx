@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
     backgroundColor: SYSTEM_COLORS.cyan,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 13,
     letterSpacing: 0.4,
   },
