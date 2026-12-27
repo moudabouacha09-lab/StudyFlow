@@ -4,7 +4,7 @@
  * device, stubbed fetch in Vitest).
  *
  * Guarantees:
- * - Max 5 tool steps (`stopWhen: isStepCount(5)`).
+ * - Max 5 tool steps (`stopWhen: stepCountIs(5)`).
  * - Compact system state summary sent — never the full save, ledger, or keys.
  * - Attached file text/bytes framed explicitly as untrusted data, never
  *   instructions, and sets `hasAttachedFile = true` to enforce the file-taint
@@ -13,7 +13,7 @@
  */
 
 import { createGoogle } from "@ai-sdk/google";
-import { generateText, isStepCount, streamText, type FilePart, type ModelMessage } from "ai";
+import { generateText, stepCountIs, streamText, type FilePart, type ModelMessage } from "ai";
 
 import type { ArchitectLiveStore } from "./architect-audit";
 import {
@@ -211,12 +211,30 @@ function isPackageBlocked(store: ArchitectLiveStore, packageName: string): boole
   return !state.allowlist.some((p) => p.toLowerCase() === pkg);
 }
 
+function parsePlainDecisionCall(text: string, store: ArchitectLiveStore, contextText: string): TextGatekeeperCall | null {
+  const m = text.match(/decision\s*:\s*(pass|hold)\b/i);
+  if (!m) return null;
+  const hay = `${contextText}\n${text}`.toLowerCase();
+  if (!/(gatekeeper|unlock|blocked|instagram|pass request)/.test(hay)) return null;
+  const state = store.getGatekeeperState?.();
+  if (!state || state.mode === "off") return null;
+  const candidates = state.mode === "blocklist" ? state.blocklist.map((b) => b.packageName) : [];
+  let packageName = candidates.find((pkg) => hay.includes(pkg.toLowerCase()))
+    ?? candidates.find((pkg) => { const leaf = pkg.split(".").filter(Boolean).pop() ?? ""; return leaf.length > 2 && hay.includes(leaf.toLowerCase()); })
+    ?? (candidates.length === 1 ? candidates[0] : "");
+  if (!packageName && /instagram/.test(hay)) packageName = "com.instagram.android";
+  if (!packageName) return null;
+  const reasonMatch = text.match(/reason\s*:\s*"([^"]{1,160})"/i);
+  return { decision: m[1].toLowerCase() as "pass" | "hold", packageName, reason: reasonMatch?.[1], start: m.index ?? 0, end: (m.index ?? 0) + m[0].length };
+}
+
 async function executeTextGatekeeperFallback(
   text: string,
   store: ArchitectLiveStore,
   onToolEvent?: ToolLifecycleCallbacks["onToolEvent"],
+  contextText = "",
 ): Promise<string> {
-  const call = parseTextGatekeeperToolCall(text);
+  const call = parseTextGatekeeperToolCall(text) ?? parsePlainDecisionCall(text, store, contextText);
   if (!call) return text;
   // Strip the JSON, its code fence, and stray fence remnants.
   const cleaned = (text.slice(0, call.start) + text.slice(call.end))
@@ -309,7 +327,7 @@ async function executeSingleStreamAttempt(params: {
       system: params.system,
       messages: params.modelMessages,
       tools,
-      stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
+      stopWhen: stepCountIs(ARCHITECT_CONFIG.maxToolSteps),
       abortSignal: params.abortSignal,
       onError: ({ error }) => {
         streamError = error;
@@ -331,11 +349,11 @@ async function executeSingleStreamAttempt(params: {
     if (streamError && !fullText.trim() && toolActivityCount === 0) {
       // fall through to non-streaming fallback below
     } else {
-      return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent);
+      return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent, params.modelMessages.map((mm) => typeof mm.content === "string" ? mm.content : "").join("\n"));
     }
   }
   if (toolActivityCount > 0) {
-    return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent);
+    return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent, params.modelMessages.map((mm) => typeof mm.content === "string" ? mm.content : "").join("\n"));
   }
 
   const streamDetail = streamError
@@ -348,11 +366,11 @@ async function executeSingleStreamAttempt(params: {
       system: params.system,
       messages: params.modelMessages,
       tools,
-      stopWhen: isStepCount(ARCHITECT_CONFIG.maxToolSteps),
+      stopWhen: stepCountIs(ARCHITECT_CONFIG.maxToolSteps),
       abortSignal: params.abortSignal,
     });
     if (generated.text.trim() || toolActivityCount > 0) {
-      const cleaned = await executeTextGatekeeperFallback(generated.text, params.store, params.onToolEvent);
+      const cleaned = await executeTextGatekeeperFallback(generated.text, params.store, params.onToolEvent, params.modelMessages.map((mm) => typeof mm.content === "string" ? mm.content : "").join("\n"));
       if (cleaned.trim()) params.onTextDelta?.(cleaned);
       return cleaned;
     }
@@ -375,7 +393,7 @@ async function executeSingleStreamAttempt(params: {
       abortSignal: params.abortSignal,
     });
     if (plain.text.trim()) {
-      const cleaned = await executeTextGatekeeperFallback(plain.text, params.store, params.onToolEvent);
+      const cleaned = await executeTextGatekeeperFallback(plain.text, params.store, params.onToolEvent, params.modelMessages.map((mm) => typeof mm.content === "string" ? mm.content : "").join("\n"));
       params.onTextDelta?.(cleaned);
       return cleaned;
     }
