@@ -128,6 +128,140 @@ function buildUserMessagesWithContext(
   return result;
 }
 
+
+// ── Text tool-call fallback ─────────────────────────────────────────────
+// Gemini sometimes prints a tool call as JSON text instead of invoking it
+// (seen 2026-12-27: ```json {"tool":"resolveGatekeeperPass",...} ``` plus
+// stray text, PASS announced but app stayed locked). Parse that, execute
+// resolveGatekeeperPass for real (deterministic ceilings/cooldown/cost in
+// gatekeeper-rules still apply, package must actually be blocked), and
+// replace the raw JSON with a clean PASS/HOLD reply. Native unlock happens
+// via store.grantGatekeeperPass -> requestPass -> pushPolicySnapshot,
+// awaited BEFORE the reply text is returned.
+type TextGatekeeperCall = {
+  decision: "pass" | "hold";
+  packageName: string;
+  requestedMinutes?: number;
+  reason?: string;
+  start: number;
+  end: number;
+};
+
+function extractBalancedJson(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+export function parseTextGatekeeperToolCall(text: string): TextGatekeeperCall | null {
+  const marker = text.indexOf("resolveGatekeeperPass");
+  if (marker < 0) return null;
+  // Search backwards from the marker for the opening brace of the JSON object.
+  for (let start = text.lastIndexOf("{", marker); start >= 0; start = text.lastIndexOf("{", start - 1)) {
+    const raw = extractBalancedJson(text, start);
+    if (!raw || !raw.includes("resolveGatekeeperPass")) continue;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const args = (parsed.arguments ?? parsed.args ?? parsed.input ?? parsed) as Record<string, unknown>;
+      const decision = String(args.decision ?? "").toLowerCase();
+      const packageName = typeof args.packageName === "string" ? args.packageName.trim() : "";
+      if ((decision !== "pass" && decision !== "hold") || !packageName) return null;
+      const mins = typeof args.requestedMinutes === "number" && Number.isFinite(args.requestedMinutes)
+        ? Math.min(15, Math.max(1, Math.floor(args.requestedMinutes)))
+        : undefined;
+      return {
+        decision,
+        packageName,
+        requestedMinutes: mins,
+        reason: typeof args.reason === "string" ? args.reason.slice(0, 160) : undefined,
+        start,
+        end: start + raw.length,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function isPackageBlocked(store: ArchitectLiveStore, packageName: string): boolean {
+  const state = store.getGatekeeperState?.();
+  if (!state || state.mode === "off") return false;
+  const pkg = packageName.toLowerCase();
+  if (state.mode === "blocklist") {
+    return state.blocklist.some((b) => b.packageName.toLowerCase() === pkg);
+  }
+  // allowlist: blocked = not on the allowlist
+  return !state.allowlist.some((p) => p.toLowerCase() === pkg);
+}
+
+async function executeTextGatekeeperFallback(
+  text: string,
+  store: ArchitectLiveStore,
+  onToolEvent?: ToolLifecycleCallbacks["onToolEvent"],
+): Promise<string> {
+  const call = parseTextGatekeeperToolCall(text);
+  if (!call) return text;
+  // Strip the JSON, its code fence, and stray fence remnants.
+  const cleaned = (text.slice(0, call.start) + text.slice(call.end))
+    .replace(/```[a-zA-Z]*/g, "")
+    .replace(/^\s*clothing\s*$/gm, "")
+    .trim();
+
+  let verdict: string;
+  if (!isPackageBlocked(store, call.packageName)) {
+    verdict = `[SYSTEM] HOLD — ${call.packageName} is not on your blocked list, so no PASS was granted.`;
+    onToolEvent?.({ tool: "resolveGatekeeperPass", status: "error", summary: verdict });
+  } else if (call.decision === "hold") {
+    await store.recordGatekeeperHold?.(call.packageName);
+    verdict = `[SYSTEM] HOLD — ${call.packageName} stays locked. Back to your quest, Hunter.`;
+    onToolEvent?.({ tool: "resolveGatekeeperPass", status: "executed", summary: `HOLD recorded for ${call.packageName}` });
+  } else {
+    const eligibility = store.evaluateGatekeeperPass?.({
+      packageName: call.packageName,
+      requestedMinutes: call.requestedMinutes,
+    });
+    if (!eligibility) {
+      verdict = "[SYSTEM] HOLD — Gatekeeper is unavailable, so no PASS was granted.";
+    } else if (!eligibility.eligible) {
+      verdict = `[SYSTEM] HOLD — ${eligibility.message}`;
+      onToolEvent?.({ tool: "resolveGatekeeperPass", status: "error", summary: eligibility.message });
+    } else {
+      // Await the native grant (pass expiry pushed to native store) BEFORE replying.
+      const res = await store.grantGatekeeperPass?.({
+        packageName: call.packageName,
+        requestedMinutes: eligibility.grantedMinutes,
+        reason: call.reason,
+      });
+      if (res?.ok) {
+        const until = new Date(eligibility.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        verdict = `[SYSTEM] PASS granted — ${call.packageName} unlocked for ${eligibility.grantedMinutes} minutes (until ${until}). Use it well, Hunter.`;
+        onToolEvent?.({ tool: "resolveGatekeeperPass", status: "executed", summary: verdict });
+      } else {
+        verdict = `[SYSTEM] HOLD — PASS could not be granted${res?.error ? `: ${res.error}` : "."}`;
+        onToolEvent?.({ tool: "resolveGatekeeperPass", status: "error", summary: verdict });
+      }
+    }
+  }
+  return cleaned ? `${cleaned}\n\n${verdict}` : verdict;
+}
+
 async function executeSingleStreamAttempt(params: {
   apiKey: string;
   modelId: string;
@@ -181,9 +315,13 @@ async function executeSingleStreamAttempt(params: {
         streamError = error;
       },
     });
+    let suppressDeltas = false;
     for await (const delta of streamResult.textStream) {
       fullText += delta;
-      params.onTextDelta?.(delta);
+      if (fullText.includes("resolveGatekeeperPass") || fullText.includes("```json")) {
+        suppressDeltas = true;
+      }
+      if (!suppressDeltas) params.onTextDelta?.(delta);
     }
     finishReason = await streamResult.finishReason;
   } catch (error) {
@@ -193,11 +331,11 @@ async function executeSingleStreamAttempt(params: {
     if (streamError && !fullText.trim() && toolActivityCount === 0) {
       // fall through to non-streaming fallback below
     } else {
-      return fullText;
+      return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent);
     }
   }
   if (toolActivityCount > 0) {
-    return fullText;
+    return executeTextGatekeeperFallback(fullText, params.store, params.onToolEvent);
   }
 
   const streamDetail = streamError
@@ -214,8 +352,9 @@ async function executeSingleStreamAttempt(params: {
       abortSignal: params.abortSignal,
     });
     if (generated.text.trim() || toolActivityCount > 0) {
-      if (generated.text.trim()) params.onTextDelta?.(generated.text);
-      return generated.text;
+      const cleaned = await executeTextGatekeeperFallback(generated.text, params.store, params.onToolEvent);
+      if (cleaned.trim()) params.onTextDelta?.(cleaned);
+      return cleaned;
     }
     fallbackError = new Error(
       `EMPTY_RESPONSE: generateText with tools returned no text (finishReason=${generated.finishReason}).`,
@@ -236,8 +375,9 @@ async function executeSingleStreamAttempt(params: {
       abortSignal: params.abortSignal,
     });
     if (plain.text.trim()) {
-      params.onTextDelta?.(plain.text);
-      return plain.text;
+      const cleaned = await executeTextGatekeeperFallback(plain.text, params.store, params.onToolEvent);
+      params.onTextDelta?.(cleaned);
+      return cleaned;
     }
     throw new Error(
       `EMPTY_RESPONSE: Gemini returned no text (finishReason=${plain.finishReason}). Stream: ${streamDetail}`,
