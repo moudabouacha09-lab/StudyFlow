@@ -75,6 +75,19 @@ export function GateFocusModal({
           />
         ) : null}
 
+        {mode === "active" && !activeGate ? (
+          <View style={styles.centerContent}>
+            <SystemWindow tone="cyan" showSystemTag title="Gate Cleared" animateOnMount>
+              <View style={styles.failBody}>
+                <SystemText variant="body" color={SYSTEM_COLORS.text2}>
+                  Gate complete. Rewards have been applied to your status.
+                </SystemText>
+                <SystemButton label="Return" variant="primary" fullWidth onPress={onClose} />
+              </View>
+            </SystemWindow>
+          </View>
+        ) : null}
+
         {mode === "reward" && rewardOutcome ? (
           <ScrollView contentContainerStyle={styles.centerContent}>
             {rewardOutcome.ok ? (

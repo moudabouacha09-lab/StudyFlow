@@ -375,11 +375,28 @@ export function GateBattleView({
       if (outcomeDeliveredRef.current) {
         return;
       }
+      // Never deliver Gate-Cleared/reward while screen off/backgrounded:
+      // hold it and deliver on next foreground (see AppState effect below).
+      if (AppState.currentState !== "active") {
+        pendingOutcomeRef.current = outcome;
+        return;
+      }
       outcomeDeliveredRef.current = true;
       onOutcome(outcome);
     },
     [onOutcome],
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active" && pendingOutcomeRef.current && !outcomeDeliveredRef.current) {
+        const outcome = pendingOutcomeRef.current;
+        outcomeDeliveredRef.current = true;
+        onOutcome(outcome);
+      }
+    });
+    return () => sub.remove();
+  }, [onOutcome]);
 
   // Beat 3: Finisher -> complete gate strictly once -> queue RewardCard.
   const runFinisherAndComplete = useCallback(async () => {

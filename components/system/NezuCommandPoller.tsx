@@ -7,6 +7,7 @@ import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { useSystemQuests } from "@/app/context/system-quests-context";
 import { useSystemSettings } from "@/app/context/system-settings-context";
 import { useSystemToast } from "@/app/context/system-toast-context";
+import { useSystemVfx } from "@/app/context/system-vfx-context";
 import { useSystemVault } from "@/app/context/system-vault-context";
 import type { VaultFileEntry } from "@/lib/vault-model";
 import {
@@ -88,9 +89,10 @@ export function NezuCommandPoller() {
   const { showToast } = useSystemToast();
   const vault = useSystemVault();
   const gatekeeper = useSystemGatekeeper();
+  const { enqueueVfx } = useSystemVfx();
 
-  const ctxRef = useRef({ hunter, quests, updateSettings, showToast, vault, gatekeeper });
-  ctxRef.current = { hunter, quests, updateSettings, showToast, vault, gatekeeper };
+  const ctxRef = useRef({ hunter, quests, updateSettings, showToast, vault, gatekeeper, enqueueVfx });
+  ctxRef.current = { hunter, quests, updateSettings, showToast, vault, gatekeeper, enqueueVfx };
   const runningRef = useRef(false);
   const processedRef = useRef<Set<string>>(new Set());
 
@@ -105,6 +107,7 @@ export function NezuCommandPoller() {
         showToast: toast,
         vault: v,
         gatekeeper: gk,
+        enqueueVfx: enqueue,
       } = ctxRef.current;
       const cmd = row.command;
       const type = str(cmd.type);
@@ -162,6 +165,18 @@ export function NezuCommandPoller() {
             updatedAt: Date.now(),
           });
           await h.applyRestoredSaveAndSemester(next, h.semester);
+          if (isXp && amount > 0 && next.player.level > save.player.level) {
+            enqueue({
+              id: `lvl_nezu_${row.id}`,
+              kind: "level_up",
+              newLevel: next.player.level,
+              previousRank: save.player.rank,
+              newRank: next.player.rank,
+              rankChanged: save.player.rank !== next.player.rank,
+              freeStatPointsGained: Math.max(0, next.player.unspentStatPoints - save.player.unspentStatPoints),
+              goldGained: Math.max(0, next.player.gold - save.player.gold),
+            });
+          }
           return `${isXp ? "XP" : "Gold"} ${amount >= 0 ? "+" : ""}${amount} (level ${next.player.level}, gold ${next.player.gold})`;
         }
         case "log_session": {
