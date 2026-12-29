@@ -10,6 +10,7 @@ import { useSystemToast } from "@/app/context/system-toast-context";
 import { useSystemVfx } from "@/app/context/system-vfx-context";
 import { useSystemVault } from "@/app/context/system-vault-context";
 import type { VaultFileEntry } from "@/lib/vault-model";
+import { importFileToVault, parseImportFileCommand } from "@/lib/nezu-import-file";
 import {
   fetchPendingNezuCommands,
   markNezuCommand,
@@ -358,6 +359,17 @@ export function NezuCommandPoller() {
           });
         }
 
+        case "import_file": {
+          const parsed = parseImportFileCommand(cmd);
+          const res = await importFileToVault(v.getVaultFsAdapter(), parsed, Date.now());
+          await v.refreshVault();
+          if (res.status === "duplicate") {
+            toast(`Already in vault: ${parsed.filename}`, "cyan");
+            return JSON.stringify({ status: "duplicate", path: res.existingPath, sha256: res.sha256 });
+          }
+          toast(`Imported to vault: ${res.entry.path}`, "cyan");
+          return JSON.stringify({ status: "added", ...fileMeta(res.entry), sha256: res.entry.sha256 });
+        }
         case "list_files": {
           await v.refreshVault();
           const limit = Math.max(1, Math.min(100, Math.floor(num(cmd.limit)) || 50));
