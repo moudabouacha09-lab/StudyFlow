@@ -10,6 +10,7 @@ import { useSystemSettings } from "@/app/context/system-settings-context";
 import { useSystemToast } from "@/app/context/system-toast-context";
 import { useSystemVault } from "@/app/context/system-vault-context";
 import { ArchitectAuditSection } from "@/components/architect/ArchitectAuditSection";
+import { ArchitectBackground } from "@/components/architect/ArchitectBackground";
 import { ArchitectChatSection } from "@/components/architect/ArchitectChatSection";
 import { ArchitectLocalSection } from "@/components/architect/ArchitectLocalSection";
 import { SystemText } from "@/components/system";
@@ -73,6 +74,7 @@ export default function ArchitectScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
+      <ArchitectBackground reduceMotion={settings.reduceMotion} ultraBatterySaver={settings.ultraBatterySaver} />
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -169,7 +171,7 @@ export default function ArchitectScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: SYSTEM_COLORS.void,
+    backgroundColor: "#02040A",
   },
   content: {
     padding: SYSTEM_SPACING.md,
