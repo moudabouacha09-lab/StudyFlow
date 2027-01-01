@@ -108,6 +108,8 @@ const config: ExpoConfig = {
           "./assets/fonts/Cairo-Regular.ttf",
           "./assets/fonts/Cairo-SemiBold.ttf",
           "./assets/fonts/Cairo-Bold.ttf",
+          "./node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf",
+          "./node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialIcons.ttf",
         ],
       },
     ],
