@@ -66,6 +66,14 @@ export function fractionGlyph(num: string, den: string): string | null {
   return FRACTION_GLYPHS[`${latexToUnicode(num)}/${latexToUnicode(den)}`] ?? null;
 }
 
+/** Real Unicode script glyphs (x², supₓ) when every char has one, else null. */
+export function scriptGlyph(value: string, kind: "sub" | "sup"): string | null {
+  const plain = latexToUnicode(value);
+  const map = kind === "sup" ? SUP : SUB;
+  if (!plain || ![...plain].every((c) => map[c])) return null;
+  return [...plain].map((c) => map[c]).join("");
+}
+
 function scriptToUnicode(value: string, map: Record<string,string>): string | null {
   const plain = latexToUnicode(value);
   if (!plain || ![...plain].every((c) => map[c] ?? SUB_FALLBACK[c])) return null;

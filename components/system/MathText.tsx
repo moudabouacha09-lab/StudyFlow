@@ -8,6 +8,7 @@ import {
   parseMathNodes,
   parseMathSegments,
   parseTopLevelFraction,
+  scriptGlyph,
   type MathNode,
 } from "@/lib/math-text";
 
@@ -71,6 +72,10 @@ function renderNodes(nodes: MathNode[], fontSize: number, keyPrefix: string): Re
       // Inline: ¼ glyph, or superscript⁄subscript (²⁄₇), never (1)/(4).
       return latexToUnicode(`\\frac{${node.num}}{${node.den}}`);
     }
+    // Real glyphs where they exist (², ₓ); smaller nested text only for
+    // letters with no Unicode script glyph (subscript y in inf_y).
+    const glyph = scriptGlyph(node.value, node.type);
+    if (glyph) return glyph;
     return (
       <Text key={key} style={{ fontSize: Math.max(10, fontSize * 0.72) }}>
         {renderNodes(parseMathNodes(node.value), fontSize * 0.72, key)}
