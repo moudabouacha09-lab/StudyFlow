@@ -25,6 +25,7 @@ import type { ArchitectToolProposal } from "@/lib/architect-audit";
 import { parseOfflineCommand } from "@/lib/architect-offline";
 import { useSystemHunter } from "@/app/context/system-hunter-context";
 import { formatFileSize } from "@/lib/study-resources";
+import { MathText } from "@/components/system/MathText";
 
 type ArchitectChatSectionProps = {
   onNotice: (message: string) => void;
@@ -197,9 +198,7 @@ export function ArchitectChatSection({
             </SystemText>
           ) : null}
         </View>
-        <SystemText variant="body" color={SYSTEM_COLORS.text1}>
-          {item.text}
-        </SystemText>
+        <MathText text={item.text} color={SYSTEM_COLORS.text1} />
       </View>
     );
   };
@@ -239,7 +238,7 @@ export function ArchitectChatSection({
             <TextInput
               value={passReason}
               onChangeText={setPassReason}
-              placeholder="State concrete reason (sent to Architect if negotiating)..."
+              placeholder="Honest reason is enough: rest, bored, check messages..."
               placeholderTextColor={SYSTEM_COLORS.text3}
               maxFontSizeMultiplier={MAX_FONT_SCALE}
               style={styles.passInput}
@@ -272,7 +271,7 @@ export function ArchitectChatSection({
                   void requestPass({
                     packageName: pendingPassNegotiation.packageName,
                     grantedBy: "self_paid",
-                    reason: passReason.trim() || "Self-paid PASS",
+                    reason: passReason.trim() || "Honest break",
                   }).then((res) => {
                     if (!res.ok) {
                       onNotice(res.message);
@@ -297,7 +296,7 @@ export function ArchitectChatSection({
                 onPress={() => {
                   const reasonText =
                     passReason.trim() || "I want to open this app briefly.";
-                  const prompt = `Gatekeeper PASS request for ${pendingPassNegotiation.appLabel} (${pendingPassNegotiation.packageName}). My reason: "${reasonText}". Evaluate honestly and call resolveGatekeeperPass with decision='hold' or decision='pass'. Remember you cannot waive ceilings, cooldowns, or cost.`;
+                  const prompt = `Gatekeeper PASS request for ${pendingPassNegotiation.appLabel} (${pendingPassNegotiation.packageName}). My reason: "${reasonText}". Evaluate honestly and call resolveGatekeeperPass with decision='hold' or decision='pass'. Honest non-academic reasons (rest/bored/social) are valid; do not require academic justification. Remember you cannot waive ceilings, cooldowns, or cost.`;
                   setPassReason("");
                   void sendPrompt(prompt, null).then((res) => {
                     if (!res.ok && res.error) onNotice(res.error);
@@ -548,9 +547,7 @@ export function ArchitectChatSection({
           <SystemText variant="caption" role="display" weight="bold" color={SYSTEM_COLORS.cyan}>
             [SYSTEM · STREAMING]
           </SystemText>
-          <SystemText variant="body" color={SYSTEM_COLORS.text1}>
-            {streamingText || "Thinking..."}
-          </SystemText>
+          <MathText text={streamingText || "Thinking..."} color={SYSTEM_COLORS.text1} />
         </View>
       ) : null}
 
@@ -657,16 +654,23 @@ const styles = StyleSheet.create({
   },
   msgCard: {
     borderWidth: 1,
-    padding: SYSTEM_SPACING.sm + 4,
+    paddingHorizontal: SYSTEM_SPACING.sm + 6,
+    paddingVertical: SYSTEM_SPACING.sm + 2,
     gap: 4,
+    maxWidth: "88%",
+    borderRadius: 18,
   },
   msgUser: {
-    borderColor: SYSTEM_COLORS.divider,
-    backgroundColor: SYSTEM_COLORS.abyss,
+    alignSelf: "flex-end",
+    borderBottomRightRadius: 6,
+    borderColor: "rgba(37,99,235,0.55)",
+    backgroundColor: "rgba(37,99,235,0.28)",
   },
   msgAssistant: {
-    borderColor: SYSTEM_COLORS.cyan,
-    backgroundColor: SYSTEM_COLORS.glass,
+    alignSelf: "flex-start",
+    borderBottomLeftRadius: 6,
+    borderColor: "rgba(0,229,255,0.35)",
+    backgroundColor: "rgba(8,22,48,0.72)",
   },
   msgSys: {
     borderColor: SYSTEM_COLORS.azure,
@@ -705,6 +709,7 @@ const styles = StyleSheet.create({
     fontFamily: SYSTEM_FONTS.bodyRegular,
     fontSize: 15,
     textAlignVertical: "top",
+    borderRadius: 18,
   },
   passInput: {
     minHeight: MIN_TOUCH_TARGET,
