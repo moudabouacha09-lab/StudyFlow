@@ -1,10 +1,19 @@
 /**
  * Offline native math rendering helpers (no WebView / KaTeX / network).
  * Parses $...$, $$...$$, \(...\), \[...\] and bare LaTeX commands commonly
- * produced by the Architect / vault notes, converting them to readable
- * Unicode math: sqrt -> √, fractions, exponents, subscripts, Greek, etc.
+ * produced by the Architect / vault notes.
+ *
+ * Inline math is parsed into nodes (text / sub / sup / frac) so the renderer
+ * can flow it inside ONE <Text> with real smaller-font sub/superscripts.
+ * That matters for letters with no Unicode subscript glyph (y, b, c, d, f,
+ * g, q, w, z): \inf_y must not collapse to "infy".
+ * latexToUnicode() remains as the plain-string fallback (¼, x², uₙ, ...).
  */
 export type MathSegment = { type: "text" | "math"; value: string; display: boolean };
+export type MathNode =
+  | { type: "text"; value: string; operator?: boolean }
+  | { type: "sub" | "sup"; value: string }
+  | { type: "frac"; num: string; den: string };
 
 const COMMANDS: Record<string, string> = {
   alpha:"α",beta:"β",gamma:"γ",delta:"δ",epsilon:"ε",zeta:"ζ",eta:"η",theta:"θ",
@@ -19,8 +28,17 @@ const COMMANDS: Record<string, string> = {
   sin:"sin",cos:"cos",tan:"tan",exp:"exp",deg:"°",angle:"∠",perp:"⊥",
   parallel:"∥",ldots:"…",cdots:"⋯",prime:"′",circ:"∘",star:"★",
 };
+/** Upright operator names: sup, inf, lim, ... (never italicised). */
+const OPERATORS = new Set(["lim","sup","inf","max","min","log","ln","sin","cos","tan","exp"]);
 const SUP: Record<string,string> = {"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","=":"⁼","(":"⁽",")":"⁾","n":"ⁿ","i":"ⁱ","x":"ˣ","y":"ʸ","a":"ᵃ","b":"ᵇ","c":"ᶜ","d":"ᵈ","e":"ᵉ","k":"ᵏ","m":"ᵐ","p":"ᵖ","t":"ᵗ","*":"*","/":"ᐟ"};
 const SUB: Record<string,string> = {"0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","=":"₌","(":"₍",")":"₎","a":"ₐ","e":"ₑ","h":"ₕ","i":"ᵢ","j":"ⱼ","k":"ₖ","l":"ₗ","m":"ₘ","n":"ₙ","o":"ₒ","p":"ₚ","r":"ᵣ","s":"ₛ","t":"ₜ","u":"ᵤ","v":"ᵥ","x":"ₓ"};
+/** Plain-string fallback only; the renderer uses real sub/sup nodes instead. */
+const SUB_FALLBACK: Record<string,string> = { y:"ᵧ", b:"ᵦ" };
+const FRACTION_GLYPHS: Record<string,string> = {
+  "1/2":"½","1/3":"⅓","2/3":"⅔","1/4":"¼","3/4":"¾","1/5":"⅕","2/5":"⅖",
+  "3/5":"⅗","4/5":"⅘","1/6":"⅙","5/6":"⅚","1/7":"⅐","1/8":"⅛","3/8":"⅜",
+  "5/8":"⅝","7/8":"⅞","1/9":"⅑","1/10":"⅒",
+};
 
 function readBraced(s: string, start: number): { inner: string; end: number } | null {
   if (s[start] !== "{") return null;
@@ -43,42 +61,137 @@ export function parseTopLevelFraction(s: string): { before: string; num: string;
   return { before: s.slice(0, m.index), num: a.inner, den: b.inner, after: s.slice(b.end) };
 }
 
-export function latexToUnicode(input: string): string {
-  let s = input;
-  for (let guard = 0; guard < 40; guard++) {
-    const frac = parseTopLevelFraction(s);
-    if (frac) { s = `${frac.before}(${latexToUnicode(frac.num)})⁄(${latexToUnicode(frac.den)})${frac.after}`; continue; }
-    const sqrt = /\\sqrt\s*(?:\[([^\]]*)\])?\s*/.exec(s);
+/** ½-style glyph for a simple numeric fraction, else null. */
+export function fractionGlyph(num: string, den: string): string | null {
+  return FRACTION_GLYPHS[`${latexToUnicode(num)}/${latexToUnicode(den)}`] ?? null;
+}
+
+function scriptToUnicode(value: string, map: Record<string,string>): string | null {
+  const plain = latexToUnicode(value);
+  if (!plain || ![...plain].every((c) => map[c] ?? SUB_FALLBACK[c])) return null;
+  return [...plain].map((c) => map[c] ?? SUB_FALLBACK[c]).join("");
+}
+
+function normalizeSpacing(s: string): string {
+  return s
+    .replace(/\s+/g, " ")
+    .replace(/\s*([=<>≤≥≠≈≡])\s*/g, " $1 ")
+    .replace(/\s+([,.;:!?%)\]])/g, "$1")
+    .replace(/([(\[])\s+/g, "$1");
+}
+
+/** Parse one math expression (no $ delimiters) into renderable nodes. */
+export function parseMathNodes(input: string): MathNode[] {
+  const nodes: MathNode[] = [];
+  let buf = "";
+  const flush = () => {
+    if (buf) { nodes.push({ type: "text", value: normalizeSpacing(buf) }); buf = ""; }
+  };
+  let i = 0;
+  while (i < input.length) {
+    const rest = input.slice(i);
+    const frac = /^\\[dt]?frac\s*/.exec(rest);
+    if (frac) {
+      const a = readBraced(input, i + frac[0].length);
+      const b = a ? readBraced(input, a.end) : null;
+      if (a && b) { flush(); nodes.push({ type: "frac", num: a.inner, den: b.inner }); i = b.end; continue; }
+    }
+    const sqrt = /^\\sqrt\s*(?:\[([^\]]*)\])?\s*/.exec(rest);
     if (sqrt) {
-      const arg = readBraced(s, sqrt.index + sqrt[0].length);
+      const arg = readBraced(input, i + sqrt[0].length);
       if (arg) {
-        const root = sqrt[1] ? latexToUnicode(sqrt[1]) : "";
-        s = `${s.slice(0, sqrt.index)}${root ? root + "√" : "√"}(${latexToUnicode(arg.inner)})${s.slice(arg.end)}`;
+        buf += `${sqrt[1] ? latexToUnicode(sqrt[1]) : ""}√(`;
+        flush();
+        nodes.push(...parseMathNodes(arg.inner));
+        buf = ")";
+        i = arg.end;
+        continue;
+      }
+      buf += "√"; i += sqrt[0].length; continue;
+    }
+    const wrap = /^\\(?:text|textbf|textit|mathrm|mathbf|mathit|operatorname|boxed)\s*/.exec(rest);
+    if (wrap) {
+      const arg = readBraced(input, i + wrap[0].length);
+      if (arg) { flush(); nodes.push(...parseMathNodes(arg.inner)); i = arg.end; continue; }
+    }
+    if (/^\\(?:left|right|big|Big|bigg|Bigg|displaystyle|limits)\b/.test(rest)) {
+      i += /^\\[A-Za-z]+/.exec(rest)![0].length; continue;
+    }
+    if (/^\\[,;:! ]/.test(rest)) { buf += " "; i += 2; continue; }
+    if (rest.startsWith("\\\\")) { buf += "\n"; i += 2; continue; }
+    const cmd = /^\\([A-Za-z]+)/.exec(rest);
+    if (cmd) {
+      const name = cmd[1];
+      if (OPERATORS.has(name)) { flush(); nodes.push({ type: "text", value: name, operator: true }); }
+      else buf += COMMANDS[name] ?? name;
+      i += cmd[0].length;
+      // A space after a command is a terminator, not output spacing,
+      // unless a script follows (\inf _y) or it separates two symbols.
+      if (input[i] === " " && !/[_^]/.test(input[i + 1] ?? "")) {
+        // keep one space only before a following word/operator/command
+        if (/[A-Za-z\\]/.test(input[i + 1] ?? "")) buf += " ";
+        i++;
+      }
+      continue;
+    }
+    const ch = input[i];
+    if (ch === "^" || ch === "_") {
+      const braced = readBraced(input, i + 1);
+      const single = braced ? null : /^\\[A-Za-z]+|./.exec(input.slice(i + 1))?.[0];
+      const value = braced ? braced.inner : single ?? "";
+      if (value) {
+        flush();
+        nodes.push({ type: ch === "^" ? "sup" : "sub", value });
+        i = braced ? braced.end : i + 1 + value.length;
         continue;
       }
     }
-    const wrap = /\\(?:text|textbf|textit|mathrm|mathbf|mathit|operatorname|boxed)\s*/.exec(s);
-    if (wrap) {
-      const arg = readBraced(s, wrap.index + wrap[0].length);
-      if (arg) { s = `${s.slice(0, wrap.index)}${latexToUnicode(arg.inner)}${s.slice(arg.end)}`; continue; }
+    if (ch === "{") {
+      const group = readBraced(input, i);
+      if (group) { flush(); nodes.push(...parseMathNodes(group.inner)); i = group.end; continue; }
     }
-    break;
+    if (ch === "}") { i++; continue; }
+    buf += ch;
+    i++;
   }
-  s = s.replace(/\\(?:left|right|big|Big|bigg|Bigg|displaystyle|limits)\b/g, "");
-  s = s.replace(/\\[,;:! ]/g, " ").replace(/\\\\/g, "\n");
-  s = s.replace(/\^\{([^{}]*)\}/g, (_m, g: string) => [...latexToUnicode(g)].map((c) => SUP[c] ?? c).join(""));
-  s = s.replace(/_\{([^{}]*)\}/g, (_m, g: string) => [...latexToUnicode(g)].map((c) => SUB[c] ?? c).join(""));
-  s = s.replace(/\^([A-Za-z0-9+\-])/g, (_m, g: string) => SUP[g] ?? g);
-  s = s.replace(/_([A-Za-z0-9+\-])/g, (_m, g: string) => SUB[g] ?? g);
-  s = s.replace(/\\([A-Za-z]+)/g, (_m, g: string) => COMMANDS[g] ?? g);
-  return s.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
+  flush();
+  // Trim only the outer edges; inner spacing (", best", " = ") is preserved.
+  const first = nodes[0];
+  if (first?.type === "text") first.value = first.value.replace(/^\s+/, "");
+  const last = nodes[nodes.length - 1];
+  if (last?.type === "text") last.value = last.value.replace(/\s+$/, "");
+  return nodes.filter((n) => n.type !== "text" || n.value !== "");
+}
+
+export function latexToUnicode(input: string): string {
+  const out = parseMathNodes(input).map((node) => {
+    if (node.type === "text") return node.value;
+    if (node.type === "sup") return scriptToUnicode(node.value, SUP) ?? `^(${latexToUnicode(node.value)})`;
+    if (node.type === "sub") return scriptToUnicode(node.value, SUB) ?? `_(${latexToUnicode(node.value)})`;
+    const glyph = fractionGlyph(node.num, node.den);
+    if (glyph) return glyph;
+    const num = latexToUnicode(node.num);
+    const den = latexToUnicode(node.den);
+    if (/^[A-Za-z0-9]+$/.test(num) && /^[A-Za-z0-9]+$/.test(den)) {
+      const numSup = scriptToUnicode(node.num, SUP);
+      const denSub = scriptToUnicode(node.den, SUB);
+      if (numSup && denSub) return `${numSup}⁄${denSub}`;
+    }
+    const wrapNum = /^[A-Za-z0-9]+$/.test(num) ? num : `(${num})`;
+    const wrapDen = /^[A-Za-z0-9]+$/.test(den) ? den : `(${den})`;
+    return `${wrapNum}⁄${wrapDen}`;
+  }).join("");
+  return normalizeSpacing(out).trim();
 }
 
 /** Convert bare LaTeX commands left in plain text (no $ delimiters). */
 export function convertBareLatex(text: string): string {
-  if (!/\\[A-Za-z]+|[\^_]\{/.test(text)) return text;
-  return text.replace(/\\[dt]?frac\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\sqrt\s*(?:\[[^\]]*\])?\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\[A-Za-z]+|[\^_]\{[^{}]*\}/g,
-    (m) => latexToUnicode(m));
+  if (!/\\[A-Za-z]+|[\^_]\{|\b(?:sup|inf|lim|max|min)_[A-Za-z0-9]/.test(text)) return text;
+  return text
+    .replace(/\\[dt]?frac\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\sqrt\s*(?:\[[^\]]*\])?\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\[A-Za-z]+(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))?|[\^_]\{[^{}]*\}|[\^_][A-Za-z0-9]/g,
+      (m) => latexToUnicode(m))
+    .replace(/\b(sup|inf|lim|max|min)_([A-Za-z0-9])/g,
+      (_m, op: string, sub: string) => `${op}${SUB[sub] ?? SUB_FALLBACK[sub] ?? sub}`);
 }
 
 export function parseMathSegments(text: string): MathSegment[] {
