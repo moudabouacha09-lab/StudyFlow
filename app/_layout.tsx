@@ -64,13 +64,11 @@ function applyGlobalTypography() {
   TextComponent.defaultProps = {
     ...TextComponent.defaultProps,
     maxFontSizeMultiplier: MAX_FONT_SCALE,
-    style: [{ fontFamily: SYSTEM_FONTS.bodyRegular }, TextComponent.defaultProps?.style],
   };
 
   TextInputComponent.defaultProps = {
     ...TextInputComponent.defaultProps,
     maxFontSizeMultiplier: MAX_FONT_SCALE,
-    style: [{ fontFamily: SYSTEM_FONTS.bodyRegular }, TextInputComponent.defaultProps?.style],
   };
 }
 

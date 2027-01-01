@@ -33,6 +33,7 @@ import { premiumColors, spacing } from "@/constants/premium-ui";
 import { SYSTEM_COLORS, SYSTEM_FONTS } from "@/constants/system-tokens";
 import { VAULT_BALANCE } from "@/lib/balance";
 import { formatMediaTime } from "@/lib/study-resources";
+import { MathText } from "@/components/system/MathText";
 
 function parseImageUris(rawUris?: string | string[], rawUri?: string | string[]) {
   const serializedUris = Array.isArray(rawUris) ? rawUris[0] : rawUris;
@@ -396,9 +397,7 @@ export default function ResourceViewerScreen() {
                   }
                   if (line.startsWith("- ") || line.startsWith("* ")) {
                     return (
-                      <Text key={idx} style={styles.mdBullet}>
-                        {`• ${line.slice(2)}`}
-                      </Text>
+                      <MathText key={idx} text={`• ${line.slice(2)}`} color={SYSTEM_COLORS.text1} />
                     );
                   }
                   if (line.startsWith("```")) {
@@ -409,9 +408,7 @@ export default function ResourceViewerScreen() {
                     );
                   }
                   return (
-                    <Text key={idx} style={styles.mdBody}>
-                      {line}
-                    </Text>
+                    <MathText key={idx} text={line} color={SYSTEM_COLORS.text1} />
                   );
                 })}
                 {textTruncated ? (
